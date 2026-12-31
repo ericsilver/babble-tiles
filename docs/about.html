@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About Babble Rack, an unofficial Towers of Babble word finder</title>
+<meta name="description" content="What Babble Rack does, where its data comes from, its limits and its privacy terms.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://aporia.institute/babble-rack/about.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="About Babble Rack, an unofficial Towers of Babble word finder">
+<meta property="og:description" content="What Babble Rack does, where its data comes from, its limits and its privacy terms.">
+<meta property="og:image" content="https://aporia.institute/babble-rack/og.png">
+<meta name="theme-color" content="#0d1220">
+<link rel="stylesheet" href="style.css?v=9">
+<script src="config.js"></script>
+</head>
+<body class="page">
+<header class="top">
+  <a class="brand" href="./" aria-label="Babble Rack home"><img src="logo.svg" alt="Babble Rack" width="293" height="34">
+  <span class="brand-sub">Unofficial word finder for <b>Towers of Babble</b></span></a>
+  <nav class="links" aria-label="Pages" style="margin-left:auto"><a href="./">Word finder</a><a href="./#m=l">Loadout planner</a><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
+</header>
+<main class="doc">
+
+<h1>About Babble Rack</h1>
+<p class="lede">Babble Rack is an unofficial, fan-made helper for <a href="https://store.steampowered.com/app/4984400/Towers_of_Babble/">Towers of Babble</a>, the word-game tower defense by Everybody House Games. It is not affiliated with, endorsed by or supported by the developer.</p>
+
+<h2>What the site does</h2>
+<ul>
+<li><b>Rack Finder.</b> Type the tiles on your rack and see every word you can spell, split into towers, harvesters and modifiers, with the stats the game shows. Type a level name to apply that level's word rules, or set restrictions by hand. The Quests tab lists your quests in the order you want them and sorts the words to match.</li>
+<li><b>Share your rack.</b> In place of typing, the page can read your rack and the level name from the game's window while you play (desktop browsers that can share a window), or from a screenshot you paste, drop or open. It checks the window twice a second.</li>
+<li><b>Use every tile.</b> The fewest words that empty the rack, or the most tiles that can be used when not all can.</li>
+<li><b>Hint.</b> One suggestion at a time, by kind and trait, as the game's HINT button gives, with no price.</li>
+<li><b>What a level fixes.</b> Under a level's mods: its quests with the Mystery Word answer, a Void level's starting letters and relic order, and on other tiers the attempt's seed, found from your starting letters, with the relic offer and upgrade cards it leads to.</li>
+<li><b>Loadout Planner.</b> Browse every tower and harvester you can collect, filter by the difficulty tier of the level that unlocks it and by stat, check a planned loadout against a level's starting-building rules, and see each word's mastery goals and mastered stats.</li>
+<li><b><a href="rules.html">Rules reference.</a></b> Stat formulas, difficulty tiers, ranks, every level mod, quest, relic and letter upgrade, hints, word mastery, and what a level fixes in advance.</li>
+</ul>
+
+<h2>Where the data comes from</h2>
+<p>The 195,281 words and 118,428 levels are read from game build 27613489 on 2026-12-30. Numbers are shown as the game shows them. After a game update the site can lag until the data is rebuilt; the build number at the foot of each page says which version is live.</p>
+<h2>The developer's view of solvers</h2>
+<p>Asked on the game's Steam forum, the developer wrote that in their view anagram solvers are cheating and make the game less fun, and that the team will not enforce against them or ban anyone (<a href="https://steamcommunity.com/app/4984400/discussions/0/564801048991120255/">Steam discussion, December 9, 2026</a>). First clears and high scores are shared by all players, so runs played with a finder affect boards other people care about. The level forecasts go further than a word list: the quests, the Mystery Word answer, a Void level's letters and relics, and the attempt's seed all come from the game's own rules for what a level fixes.</p>
+
+<h2>Limits</h2>
+<ul>
+<li>Word stats are shown as the word list gives them. Relics, semantic bonuses, meta-words, high-score bonuses and communal quests are not added in, and letter upgrades are added only as a note on the words that use an upgraded letter. Quests that do not depend on the word made (holding resources, rack clears, meta-words and the like) are listed on the rules page and have no filter.</li>
+<li>The screen reader was tested on the game's five store screenshots and on a running game in a 2560 by 1080 window, shared through Chrome. Twenty letters were checked against real tiles; the shapes for C, F, J, N, S and Z come from a look-alike typeface. Tiles it is unsure of are outlined in red, and the letters can always be corrected by typing. Tiles tinted by letter upgrades have not been seen in testing and may be misread.</li>
+<li>The level forecasts (quests, a Void level's starting letters and relic order, the attempt's seed and what it offers) were checked against the game's own code run offline; the quests and the seed were also checked against one running game. The seed search needs the rack exactly as the level dealt it.</li>
+<li>The level name is filled in only when it matches a level in the word list letter for letter. On heavily compressed screenshots it is left blank.</li>
+<li>The DPS and harvest-rate figures are estimates for comparing words. They ignore enemy armor, auras and splash.</li>
+<li>Definitions open on Wiktionary and can differ from the game's.</li>
+</ul>
+
+<h2 id="privacy">Privacy</h2>
+<p>The finder runs in your browser. The letters, level names and loadouts you enter are not sent to a server; a shared link carries them in the part of the address after the # sign, which browsers do not transmit.</p>
+<p>Screenshots and shared windows are read by code running in the page. No picture or video frame is uploaded, stored or sent anywhere. Sharing starts only when you press "Share your rack" and choose a window in the browser's own dialog, and it ends when you press "Stop sharing", close the tab or use the browser's stop-sharing control. A save file opened with Load My Save is read the same way and is not uploaded.</p>
+<p>Opened from a web server on your own computer (an address starting with localhost or 127.0.0.1), the page also asks that computer for a companion program at 127.0.0.1:8766. The public site never makes that request.</p>
+<p>The site has no accounts and sets no cookies of its own. The web host receives the usual request data for any web page: IP address, browser type and the page requested.</p>
+<p id="ads">If advertising is switched on, ads are served by Google AdSense. Google and its partners use cookies and similar identifiers to serve and measure ads, including ads based on earlier visits to this and other sites. Visitors in the European Economic Area, the United Kingdom and Switzerland are asked for consent first through Google's consent message. Ad personalization can be turned off at <a href="https://adssettings.google.com/">Google's Ads Settings</a>, and <a href="https://policies.google.com/technologies/partner-sites">Google explains how it uses data from sites that use its services</a>.</p>
+
+<h2>Credits and contact</h2>
+<p>Towers of Babble, its word list and its game data belong to Everybody House Games. The stat formulas follow the community guide by BadPiggy1024 on Steam. Level and rule data are read by running the game's own code offline, following the approach of Mootzfeldt's open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a>, which also covers relics, quests and semantic bonuses. Built with AI assistance.</p>
+<p id="contact" hidden>Corrections and requests: <a id="contact-link"></a></p>
+<script>(function(){var c=(window.BR_CONFIG||{}).contact;if(!c)return;var a=document.getElementById("contact-link");a.textContent=c.replace(/^mailto:/,"");a.href=c;document.getElementById("contact").hidden=false;})();</script>
+
+</main>
+<div class="fine"><span>Unofficial fan tool. Not affiliated with or endorsed by Everybody House Games. Towers of Babble belongs to its owners.</span>
+<span>Data from game build 27613489, read 2026-12-30.</span></div>
+<script>(function(){var c=window.BR_CONFIG||{};if(!c.adsenseClient)return;var s=document.createElement("script");s.async=true;s.crossOrigin="anonymous";s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(c.adsenseClient);document.head.appendChild(s);})();</script>
+</body>
+</html>

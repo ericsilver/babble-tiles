@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Babble Rack: word finder and loadout planner for Towers of Babble</title>
+<meta name="description" content="Share your rack from the game window or type your letters, and see every tower, harvester and modifier you can spell in Towers of Babble, sorted by the quests you want and filtered by the level's rules. Unofficial fan tool.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://aporia.institute/babble-rack/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:title" content="Babble Rack: word finder for Towers of Babble">
+<meta property="og:description" content="Every tower, harvester and modifier your rack can spell, filtered by the level's word rules. Unofficial fan tool.">
+<meta property="og:image" content="https://aporia.institute/babble-rack/og.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0d1220">
+<link rel="stylesheet" href="style.css?v=9">
+</head>
+<body class="mode-rack">
+
+<header class="top">
+  <a class="brand" href="./" aria-label="Babble Rack home">
+    <img src="logo.svg" alt="Babble Rack" width="293" height="34">
+    <span class="brand-sub">Unofficial word finder for <b>Towers of Babble</b></span>
+  </a>
+  <div class="tabs" role="tablist" aria-label="Mode">
+    <button role="tab" id="tab-rack" data-mode="rack" aria-selected="true">Rack Finder</button>
+    <button role="tab" id="tab-loadout" data-mode="loadout" aria-selected="false">Loadout Planner</button>
+  </div>
+  <nav class="links" aria-label="Pages"><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
+</header>
+
+<!-- Start screen: three ways in -->
+<div class="splash" id="splash" hidden>
+  <div class="splash-in">
+    <img class="splash-logo" src="logo.svg" alt="Babble Rack" width="430" height="50">
+    <p class="splash-sub">Every tower, harvester and modifier your tiles can spell in <b>Towers of Babble</b>.</p>
+    <div class="ways3">
+      <section class="way">
+        <h2>Share your rack</h2>
+        <p>Pick the game's window once. Your tiles and the level are then read from it as you play. Nothing is uploaded.</p>
+        <button class="btn big" type="button" id="sp-share">Share your rack</button>
+        <p class="way-note" id="sp-share-note"></p>
+      </section>
+      <section class="way">
+        <h2>Type your letters</h2>
+        <p>Start typing and the words appear. A <b>?</b> stands for any letter.</p>
+        <input class="sp-type" id="sp-type" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="45" placeholder="Type your letters" aria-label="Type your letters">
+      </section>
+      <section class="way">
+        <h2>Plan a loadout</h2>
+        <p>The glossary of every building you can collect, by difficulty, with the starting-building rules of the level you plan to play.</p>
+        <a class="btn big ghost" href="#m=l" id="sp-plan">Open the loadout planner</a>
+      </section>
+    </div>
+    <p class="splash-foot">A screenshot of the game works too: paste it with Ctrl+V or drop it on the page. <a href="rules.html">Rules</a> · <a href="about.html">About and privacy</a></p>
+  </div>
+</div>
+
+<main class="stage">
+  <!-- Level header, as at the top left of the game screen -->
+  <aside class="level" id="level" aria-label="Level">
+    <p class="lv-label only-rack">Level you are playing</p>
+    <p class="lv-label only-loadout">Level you will play</p>
+    <input class="lv-name" id="lv-name" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" placeholder="Type a level name" aria-label="Level name" aria-describedby="lv-note">
+    <ul class="sugg" id="lv-sugg" hidden></ul>
+    <div id="lv-info"></div>
+    <p class="lv-note" id="lv-note"></p>
+    <button class="btn ghost lv-toggle" id="lv-toggle" type="button" aria-expanded="false">Restrictions</button>
+
+    <div class="sidetabs only-rack" role="tablist" aria-label="Level rules or quests">
+      <button type="button" role="tab" id="st-rules" data-side="rules" aria-selected="true" aria-controls="side-rules">Level rules</button>
+      <button type="button" role="tab" id="st-quests" data-side="quests" aria-selected="false" aria-controls="side-quests">Quests <span class="n" id="st-qn"></span></button>
+      <button type="button" role="tab" id="st-game" data-side="game" aria-selected="false" aria-controls="side-game" hidden>Game</button>
+    </div>
+
+    <section class="box only-rack side" id="side-game" role="tabpanel" aria-labelledby="st-game" hidden></section>
+
+    <section class="box only-rack side" id="side-quests" role="tabpanel" aria-labelledby="st-quests" hidden>
+      <h2>Your quests, most wanted first</h2>
+      <ol class="qlist" id="q-mine"></ol>
+      <p class="hint" id="q-none">Add the quests on your QUESTS panel. Words that move the first quest are listed first, then the second, and so on.</p>
+      <div class="row" id="q-opts">
+        <span class="seg" id="q-mode" role="group" aria-label="Count a word when it moves"><button type="button" data-v="" aria-pressed="true" title="Words that move any of your quests">Any quest</button><button type="button" data-v="all" aria-pressed="false" title="Only words that move every one of your quests at once">Every quest</button></span>
+      </div>
+      <div class="row"><label><input type="checkbox" id="q-keep" checked> Hide words that move no quest</label></div>
+      <h2 style="margin-top:14px">Add a quest</h2>
+      <div class="qadd" id="q-add"></div>
+      <div class="row"><label>Use the letter <input class="one" type="text" id="q-letter" maxlength="1" autocomplete="off" aria-label="Quest letter"></label><button class="btn ghost small" type="button" id="q-letter-add">Add</button></div>
+      <div class="row"><label>Make the word <input class="wide" type="text" id="q-word" maxlength="15" autocomplete="off" spellcheck="false" aria-label="The word a quest names" style="max-width:120px"></label><button class="btn ghost small" type="button" id="q-word-add">Add</button></div>
+      <p class="hint">Quests appear from rank 4. A level gives one major quest and two minor ones at a time. Quests that do not depend on the word you make (holding resources, mining nodes and the like) have no filter.</p>
+      <div class="row"><button class="btn ghost" type="button" id="q-clear">Clear quests</button></div>
+    </section>
+
+    <section class="box only-rack side" id="side-rules" role="tabpanel" aria-labelledby="st-rules">
+      <h2 id="h-rules">Word restrictions</h2>
+      <div class="row"><label>At least <input type="number" id="r-minlen" min="3" max="15" value="3" aria-label="Minimum letters"> letters</label></div>
+      <div class="row"><label>At least <input type="number" id="r-minpts" min="0" max="60" value="0" aria-label="Minimum letter points"> letter points</label></div>
+      <div class="row"><label>Needs <select id="r-valn" aria-label="How many valuable letters"><option value="0">no</option><option value="1">one</option><option value="2">two</option></select> letters</label><label>worth <select id="r-valmin" aria-label="Points"><option>2</option><option>3</option></select>+ points</label></div>
+      <div class="row"><span>Double letter</span>
+        <span class="seg" id="r-double" role="group" aria-label="Double letter: the same letter twice"><button type="button" data-v="" aria-pressed="true">Any</button><button type="button" data-v="req" aria-pressed="false">Required</button><button type="button" data-v="no" aria-pressed="false">Forbidden</button></span></div>
+      <div class="row"><span>Starts with</span>
+        <span class="seg" id="r-start" role="group" aria-label="Starts with"><button type="button" data-v="" aria-pressed="true">Any</button><button type="button" data-v="v" aria-pressed="false">Vowel</button><button type="button" data-v="c" aria-pressed="false">Consonant</button></span></div>
+      <div class="row"><span>Ends with</span>
+        <span class="seg" id="r-end" role="group" aria-label="Ends with"><button type="button" data-v="" aria-pressed="true">Any</button><button type="button" data-v="v" aria-pressed="false">Vowel</button><button type="button" data-v="c" aria-pressed="false">Consonant</button></span></div>
+      <div class="row"><label>Must include the letter <input class="one" type="text" id="r-letter" maxlength="1" autocomplete="off" aria-label="Required letter"></label></div>
+      <h2 style="margin-top:14px">Rules that depend on what you have built</h2>
+      <div class="row"><label><input type="checkbox" id="r-ufirst"> Towers must start with different letters</label></div>
+      <div class="row"><label><input type="checkbox" id="r-ulen"> Each new tower needs a new word length</label></div>
+      <div class="row"><label><input type="checkbox" id="r-umod"> Each new modifier needs a new word length</label></div>
+      <div class="row"><input class="wide" type="text" id="r-built" autocomplete="off" spellcheck="false" placeholder="Words built so far" aria-label="Words built so far, separated by spaces"></div>
+      <p class="hint">A double letter is the level rule "Words must use the same letter twice": the two can be anywhere in the word, so EVER counts. Y counts as a vowel and as a consonant for the start and end rules, as in the game.</p>
+      <div class="row"><button class="btn ghost" type="button" id="r-clear">Clear restrictions</button></div>
+    </section>
+
+    <section class="box only-loadout" aria-labelledby="h-starter">
+      <h2 id="h-starter">Starting-building restrictions</h2>
+      <div class="row"><label><input type="checkbox" id="s-double"> Double letter in a row (as in TREE)</label></div>
+      <div class="row"><label><input type="checkbox" id="s-unique"> No letter more than once</label></div>
+      <div class="row"><label><input type="checkbox" id="s-max6"> 6 letters or fewer</label></div>
+      <div class="row"><label><input type="checkbox" id="s-ends"> Begins and ends with the same letter</label></div>
+      <div class="row"><label><input type="checkbox" id="s-vowel"> Starts with a vowel (A E I O U)</label></div>
+      <div class="row"><label>Starts with the letter <input class="one" type="text" id="s-first" maxlength="1" autocomplete="off" aria-label="Required first letter"></label></div>
+      <p class="hint">These appear on Abyssal and Void levels. One level carries at most one of them.</p>
+      <div class="row"><button class="btn ghost" type="button" id="s-clear">Clear restrictions</button></div>
+    </section>
+  </aside>
+
+  <!-- Results sit where the game shows the map -->
+  <section class="results" id="results" aria-label="Words">
+    <div class="tools" id="tools">
+      <div class="line">
+        <span class="lab">Show</span>
+        <span class="chips" id="kinds" role="group" aria-label="Building type"></span>
+        <span class="chips" id="res" role="group" aria-label="Harvested resource"></span>
+        <button class="more tools-toggle" type="button" id="tools-toggle" aria-expanded="false">More filters</button>
+      </div>
+      <div class="line only-loadout">
+        <span class="lab">Level needed to unlock</span>
+        <span class="chips" id="tiers" role="group" aria-label="Difficulty of the word's own level"></span>
+        <label class="lab">My rank <select id="rank" aria-label="My rank"></select></label>
+      </div>
+      <div class="line extra">
+        <span class="lab">Has</span>
+        <span class="chips" id="stats" role="group" aria-label="Stats"></span>
+        <button class="more" type="button" id="stats-more" aria-expanded="false">More stats</button>
+      </div>
+      <div class="line extra">
+        <label class="lab">Starts <input type="text" id="f-starts" autocomplete="off" spellcheck="false"></label>
+        <label class="lab">Ends <input type="text" id="f-ends" autocomplete="off" spellcheck="false"></label>
+        <label class="lab">Contains <input type="text" id="f-contains" autocomplete="off" spellcheck="false"></label>
+        <label class="lab">Length <input type="number" id="f-min" min="3" max="15" placeholder="3" aria-label="Minimum length"> to <input type="number" id="f-max" min="3" max="15" placeholder="15" aria-label="Maximum length"></label>
+        <button type="button" class="chip" id="f-adj" aria-pressed="false" title="Two of the same letter side by side, as in TREE or BALL">Double letter in a row</button>
+        <label class="lab">Sort <select id="sort" aria-label="Sort by"></select></label>
+        <button class="more" type="button" id="reset">Reset filters</button>
+      </div>
+    </div>
+    <section class="plan" id="plan" hidden aria-label="Use every tile"></section>
+    <p class="status" id="status" role="status" aria-live="polite">Loading the word list.</p>
+    <div id="out"></div>
+  </section>
+
+  <!-- Word details, styled as one of the game's dialogs -->
+  <aside class="detail" id="detail" aria-label="Word details">
+    <div class="dlg">
+      <h2><span id="d-title">Word details</span><button class="x" type="button" id="d-close" aria-label="Close details">&times;</button></h2>
+      <div class="body" id="d-body"><p class="lv-note">Pick a word to see its full stats, its secret classes and the level it unlocks from.</p></div>
+    </div>
+    <div class="ad" id="ad-rail"></div>
+  </aside>
+</main>
+
+<!-- The game's bottom bar: counts, the letter rack, options -->
+<footer class="hud only-rack" aria-label="Letter rack">
+  <div class="counts">
+    <h2>Found</h2>
+    <div class="count k-T"><span>Towers</span><span id="n-T">0</span></div>
+    <div class="count k-H"><span>Harvesters</span><span id="n-H">0</span></div>
+    <div class="count k-M"><span>Modifiers</span><span id="n-M">0</span></div>
+  </div>
+  <div class="rackcol" id="rackcol">
+    <div class="rack-top">
+      <span class="rack-lab" id="rack-lab">Type your letters</span>
+      <span class="rack-n" id="rack-n"></span>
+      <span class="watch-state" id="watch-state" hidden></span>
+    </div>
+    <div class="rack" id="rack"></div>
+    <input id="rack-in" class="rack-in" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="45" aria-label="Your letters. Type to add tiles; Backspace removes the last one.">
+    <div class="rack-btns">
+      <button class="pill" type="button" id="b-shuffle">Shuffle</button>
+      <button class="pill" type="button" id="b-alpha">Alphabetize</button>
+      <button class="pill" type="button" id="b-hint" title="One suggestion at a time, as the game's HINT button gives, at no cost">Hint</button>
+      <button class="pill" type="button" id="b-empty">Empty</button>
+      <button class="pill warn" type="button" id="b-reset" hidden title="Put back the letters taken off with Remove these letters">Reset the rack</button>
+      <span class="sp"></span>
+      <button class="pill cheat" type="button" id="b-cover" title="The fewest words that use every tile on the rack">Use every tile</button>
+      <button class="pill go" type="button" id="b-watch" title="Pick the game's window once. The rack and the level name then follow the game. The picture is read in your browser and is not uploaded.">Share your rack</button>
+      <button class="pill" type="button" id="b-shot" title="Open a screenshot of the game. You can also paste one with Ctrl+V or drop one on the page.">Open screenshot</button>
+      <input type="file" id="shot-file" accept="image/*" hidden>
+    </div>
+    <div class="watchbar" id="watchbar" hidden>
+      <canvas id="watch-view" width="300" height="40" title="What was read from the game. Click to take the game's tiles again."></canvas>
+      <span id="watch-note" role="status" aria-live="polite"></span>
+    </div>
+  </div>
+  <div class="opts">
+    <h2>Options</h2>
+    <div class="row"><label><input type="checkbox" id="o-all"> Only words that use every tile</label></div>
+    <div class="row"><label><input type="checkbox" id="o-rules" checked> Hide words the level refuses</label></div>
+  </div>
+</footer>
+
+<footer class="hud only-loadout" aria-label="Loadout">
+  <div class="counts">
+    <h2>Loadout</h2>
+    <p class="hint" style="color:#94a2c4;margin:0">Starting buildings you bring into a level. Slots open at ranks 0, 2, 3, 6 and 7.</p>
+  </div>
+  <div><div class="slots" id="slots"></div></div>
+  <div class="opts">
+    <div class="row"><button class="btn ghost" type="button" id="l-clear">Clear</button><button class="btn" type="button" id="l-copy">Copy link</button><button class="btn ghost" type="button" id="l-save" title="Open the game's save.json to mark the buildings you have unlocked and mastered. The file is read in your browser and is not uploaded. It is in %USERPROFILE%\AppData\LocalLow\EHG\TowersOfBabble.">Load my save</button><input type="file" id="save-file" accept=".json,application/json" hidden></div>
+    <div class="row" id="own-row" hidden><label><input type="checkbox" id="own-only"> Only buildings I have unlocked</label></div>
+    <p class="hint" id="l-note" style="color:#94a2c4"></p>
+    <p class="hint" id="l-save-note" style="color:#94a2c4"></p>
+  </div>
+</footer>
+
+<div class="modal" id="hint" hidden>
+  <div class="dlg" role="dialog" aria-modal="true" aria-labelledby="hint-title">
+    <h2><span id="hint-title">Hint</span><button class="x" type="button" data-ha="close" aria-label="Close">&times;</button></h2>
+    <div class="body" id="hint-body"></div>
+  </div>
+</div>
+
+<div class="fine">
+  <span>Unofficial fan tool. Not affiliated with or endorsed by Everybody House Games. Towers of Babble belongs to its owners. Screenshots and shared windows are read in your browser and are not uploaded.</span>
+  <span id="fine-data"></span>
+</div>
+
+<noscript><p style="background:#fff;padding:16px;margin:0">Babble Rack needs JavaScript to search the word list. The <a href="rules.html">rules reference</a> works without it.</p></noscript>
+<script src="config.js"></script>
+<script src="engine.js?v=5"></script>
+<script src="app.js?v=17"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+# scratch output of the extractor and the tests
+build/
+__pycache__/
+*.pyc
+# pictures of the game (the publisher's screenshots, frames of a running game): not ours to publish
+design/ref/
+design/*.png
+design/*.jpg
+design/screens/game-link.png
+# local only: notes on domains, ads and posts; the companion program that reads the running game
+marketing/
+tools/link/

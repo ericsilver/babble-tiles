@@ -1,0 +1,1460 @@
+/* Babble Rack interface. Data and rules live in engine.js; this file is state, events and rendering. */
+(function () {
+  "use strict";
+  const E = window.BabbleEngine, CFG = window.BR_CONFIG || {};
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmt = (v, d = 2) => { const s = (+v).toFixed(d); return s.indexOf(".") < 0 ? s : s.replace(/0+$/, "").replace(/\.$/, ""); };
+  const PAGE = 60, RACK_MAX = 45, RACK_COLS = 15;
+  const TIER_COLOR = ["--t0", "--t1", "--t2", "--t3", "--t4", "--t5", "--t6", "--t7"];
+  const SLOTS_BY_RANK = [1, 1, 2, 3, 3, 3, 4, 5, 5];
+  const KIND_CLASS = (r) => (r.cursed ? "k-C" : "k-" + r.kind);
+  const FIRST_STATS = ["damage", "attack_speed", "range", "toughness", "armor", "splash", "slow", "poison", "heal_aura", "burn_aura"];
+
+  let db = null, levels = null, meta = null;
+  const S = {
+    mode: "rack", rack: "", kinds: { T: true, H: true, M: true }, res: {}, stats: new Set(), starts: "", ends: "", contains: "",
+    minLen: 0, maxLen: 0, sort: "budget", level: "", useAll: false, hideBlocked: true, built: "",
+    manual: {}, starter: {}, tiers: [1, 1, 1, 1, 1, 1, 1, 1], rank: 8, loadout: [], sel: -1,
+    shown: { T: PAGE, H: PAGE, M: PAGE, L: PAGE * 2 }, allStats: false,
+    quests: [], questAll: false, questKeep: true, adjacent: false, side: "rules",
+    rackBase: null, plan: null, tint: {}, save: null, onlyOwned: false,
+  };
+  /** The chosen quests as engine keys, most wanted first ("letter:x" for a use-this-letter quest). */
+  const questKeys = () => S.quests.slice();
+  const isLetterQuest = (k) => /^letter:[a-z]$/.test(k), isWordQuest = (k) => /^word:[a-z]{3,15}$/.test(k);
+
+  // ------------------------------------------------------------------------------------------
+  // Rules in force: the chosen level's plus the hand-set ones
+  // ------------------------------------------------------------------------------------------
+  function levelInfo() {
+    if (!db || !S.level) return null;
+    const i = db.index.get(S.level);
+    return i === undefined ? null : E.levelOf(db, levels, i);
+  }
+  function rulesNow(levelOnly) {
+    const lv = levelInfo(), r = lv && lv.mods ? E.rulesFrom(lv.mods) : { tiles: [], immune: 0 };
+    if (levelOnly) return r;
+    const m = S.manual, s = S.starter;
+    if (m.minLen > 3) r.minLen = Math.max(r.minLen || 0, m.minLen);
+    if (m.minPts > 0) r.minPts = Math.max(r.minPts || 0, m.minPts);
+    if (m.valN > 0 && (!r.valN || m.valN > r.valN || m.valMin > r.valMin)) { r.valN = Math.max(r.valN || 0, m.valN); r.valMin = Math.max(r.valMin || 0, m.valMin); }
+    if (m.double === "req") r.reqDouble = true;
+    if (m.double === "no") r.noDouble = true;
+    if (m.start === "v") r.startVowel = true;
+    if (m.start === "c") r.startCons = true;
+    if (m.end === "v") r.endVowel = true;
+    if (m.end === "c") r.endCons = true;
+    if (m.letter) r.reqLetter = m.letter;
+    if (m.ufirst) r.uniqueTowerFirst = true;
+    if (m.ulen) r.uniqueTowerLen = true;
+    if (m.umod) r.uniqueModLen = true;
+    if (s.double) r.sDouble = true;
+    if (s.unique) r.sUnique = true;
+    if (s.max6) r.sMaxLen = 6;
+    if (s.ends) r.sSameEnds = true;
+    if (s.vowel) r.sVowel = true;
+    if (s.first) r.sFirst = s.first;
+    return r;
+  }
+  const builtWords = () => S.built.toLowerCase().split(/[^a-z]+/).filter((w) => w && db.index.has(w));
+
+  // ------------------------------------------------------------------------------------------
+  // Search and render
+  // ------------------------------------------------------------------------------------------
+  let last = { ids: new Int32Array(0), blocked: 0 };
+  /** Is anything narrowing the rack's words besides the level and the hand-set restrictions? */
+  function filtersActive() {
+    return !(S.kinds.T && S.kinds.H && S.kinds.M) || Object.values(S.res).some(Boolean) || S.stats.size > 0 || !!(S.starts || S.ends || S.contains) ||
+      S.minLen > 3 || (S.maxLen > 0 && S.maxLen < 15) || S.adjacent || S.useAll || (S.quests.length > 0 && S.questKeep);
+  }
+  const manualActive = () => { const m = S.manual; return !!(m.minLen > 3 || m.minPts > 0 || m.valN > 0 || m.double || m.start || m.end || m.letter || m.ufirst || m.ulen || m.umod); };
+  /** How many words the tiles spell with the filters off: restrictions kept, then without the hand-set ones, then with nothing applied. */
+  function looseCounts() {
+    const built = builtWords(), count = (rules, apply) => E.search(db, { rack: S.rack, rules, applyWordRules: apply, built }).ids.length;
+    return { noFilters: count(rulesNow(), S.hideBlocked), noManual: count(rulesNow(true), S.hideBlocked), all: count(null, false) };
+  }
+  function runSearch() {
+    const rules = rulesNow(), loadout = S.mode === "loadout";
+    let kinds = (S.kinds.T ? "T" : "") + (S.kinds.H ? "H" : "") + (!loadout && S.kinds.M ? "QA" : "");
+    if (!kinds) kinds = loadout ? "TH" : "THQA";
+    const q = {
+      kinds, stats: [...S.stats], res: Object.keys(S.res).filter((c) => S.res[c]).join(""),
+      starts: S.starts, ends: S.ends, contains: S.contains, minLen: S.minLen, maxLen: S.maxLen,
+      rules, sort: S.sort === "alpha" ? "alpha" : S.sort, dir: S.sort === "alpha" ? 1 : -1,
+      quests: questKeys(), questAll: S.questAll, questKeep: S.questKeep, adjacent: S.adjacent,
+    };
+    if (loadout) Object.assign(q, { levelsOnly: true, tiers: S.tiers, applyStarterRules: true });
+    else Object.assign(q, { rack: S.rack, useAll: S.useAll, applyWordRules: S.hideBlocked, built: builtWords() });
+    return E.search(db, q);
+  }
+
+  function statBits(r, rules) {
+    const out = [], B = meta.base;
+    if (r.kind === "T") {
+      if (Math.abs(r.damage - B.T.d) > 0.005) out.push(`<span>DMG <b>${fmt(r.damage)}</b></span>`);
+      if (Math.abs(r.interval - B.T.i) > 0.0005) out.push(`<span>ATK SPD <b>${fmt(r.attackSpeed)}</b></span>`);
+      if (Math.abs(r.range - B.T.r) > 0.005) out.push(`<span>RANGE <b>${fmt(r.range)}</b></span>`);
+      if (Math.abs(r.health - B.T.h) > 0.05) out.push(`<span>HP <b>${fmt(r.health)}</b></span>`);
+      if (Math.abs(r.armor - B.T.a) > 0.005) out.push(`<span>ARMOR <b>${fmt(r.armor)}</b></span>`);
+    } else if (r.kind === "H") {
+      out.push(`<span class="sp">${r.resources.join(" + ").toUpperCase()}</span>`);
+      if (Math.abs(r.amount - B.H.m) > 0.005) out.push(`<span>AMOUNT <b>${fmt(r.amount)}</b></span>`);
+      if (Math.abs(r.interval - B.H.i) > 0.0005) out.push(`<span>EVERY <b>${fmt(r.interval)}s</b></span>`);
+      if (Math.abs(r.range - B.H.r) > 0.005) out.push(`<span>RANGE <b>${fmt(r.range)}</b></span>`);
+      if (Math.abs(r.health - B.H.h) > 0.05) out.push(`<span>HP <b>${fmt(r.health)}</b></span>`);
+      if (r.armor > 0.005) out.push(`<span>ARMOR <b>${fmt(r.armor)}</b></span>`);
+    } else {
+      for (const [stat, op, v] of r.deltas) out.push(`<span class="sp">${op === "mult" ? "×" + fmt(v, 3) : (v >= 0 ? "+" : "") + fmt(v)} ${E.STAT_LABEL[stat].toUpperCase()}</span>`);
+    }
+    for (const [name, v] of r.specials) out.push(`<span class="sp">${E.STAT_LABEL[name].toUpperCase()} ${fmt(v)}</span>`);
+    if (!out.length) out.push("<span>plain stats</span>");
+    S.quests.forEach((k, at) => {
+      if (isLetterQuest(k)) { const c = db.counts[r.i * 26 + k.charCodeAt(7) - 97]; if (c) out.push(`<span class="qb" title="Quest ${at + 1}">${c} × ${k.charAt(7).toUpperCase()}</span>`); }
+      else if (isWordQuest(k)) { if (k.slice(5) === r.word) out.push(`<span class="qb" title="Quest ${at + 1}">the quest's word</span>`); }
+      else if (db.qmask[r.i] & E.QBIT[k]) out.push(`<span class="qb" title="Quest ${at + 1}">${esc(questLabel(k))}</span>`);
+    });
+    const up = upgradedIn(r.word);
+    if (up) out.push(`<span class="upb" title="Tiles of letters you have upgraded with crystal">${up} upgraded</span>`);
+    if (rules && rules.immune && (db.smask[r.i] & rules.immune)) out.push(`<span class="warn">enemies immune</span>`);
+    if (rules && S.mode === "rack" && !S.hideBlocked) {
+      const why = E.wordRuleFail(r.word, rules) || E.builtFail(db, r.i, rules, builtWords());
+      if (why) out.push(`<span class="warn">refused: ${esc(why.replace(/ this level$/, "").replace(/^Words /, "").toLowerCase())}</span>`);
+    }
+    return out.join("");
+  }
+
+  function cardHtml(i, rules, rackSize) {
+    const r = E.record(db, i), loadout = S.mode === "loadout";
+    const meta2 = loadout
+      ? `<span class="tdot" style="--tc:var(${TIER_COLOR[r.tier]})">${esc(meta.tiers[r.tier].name)}</span>`
+      : `${r.length} · ${r.points} pts${rackSize && r.length === rackSize ? ' <span class="all">ALL TILES</span>' : ""}`;
+    const star = S.save && S.save.mastery[r.word] === 7 ? ' <span class="star" title="Mastered">★</span>' : "", own = loadout && S.save && S.save.unlocked.has(r.word) ? ' <span class="own" title="In your collection">owned</span>' : "";
+    const card = `<button type="button" class="card ${KIND_CLASS(r)}" data-i="${i}"${i === S.sel ? ' aria-current="true"' : ""}>` +
+      `<span class="blk" aria-hidden="true">${r.word.charAt(0)}</span><span class="w">${r.word}${star}${own}</span><span class="meta">${meta2}</span>` +
+      `<span class="st">${statBits(r, rules)}</span></button>`;
+    if (loadout) return card;
+    return `<div class="cardw">${card}<button type="button" class="rm" data-rm="${i}" title="Take the letters of ${r.word.toUpperCase()} off the rack, as if you had played it">Remove these letters</button></div>`;
+  }
+
+  const canShare = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  function render() {
+    if (!db) return;
+    const loadout = S.mode === "loadout", rules = rulesNow();
+    const out = $("out"), status = $("status");
+    renderPlan();
+    if (!loadout && !E.rackOf(S.rack).size) {
+      last = { ids: new Int32Array(0), blocked: 0 };
+      for (const k of "THM") $("n-" + k).textContent = "0";
+      status.textContent = "";
+      out.innerHTML = `<div class="empty"><h2>No tiles yet</h2>
+        <p><b>Type your letters</b> and they appear on the rack below${canShare() ? ", or <b>share your rack</b> and the page reads your tiles and the level from the game's window as you play" : ""}. A screenshot of the game works too: paste it with Ctrl+V or drop it on the page.</p>
+        <div class="jump">${canShare() ? `<button type="button" class="btn" data-act="share">Share your rack</button>` : ""}<button type="button" class="btn ghost" data-focus="rack">Type your letters</button><button type="button" class="btn ghost" data-act="planner">Loadout planner</button></div>
+        <div class="try"><span class="lab" style="align-self:center;font-size:11px;font-weight:700;color:#68718a">TRY</span>
+        ${["erwygrebgepuoo", "ttikieqrta", "ncespouf", "axefort"].map((x) => `<button type="button" class="chip" data-rack="${x}">${x.toUpperCase()}</button>`).join("")}</div>
+        <p class="hint">${meta.counts.words.toLocaleString("en-US")} playable words from game build ${esc(meta.gameBuild || "?")}: ${meta.counts.towers.toLocaleString("en-US")} towers, ${meta.counts.harvesters.toLocaleString("en-US")} harvesters, ${(meta.counts.quality + meta.counts.action).toLocaleString("en-US")} modifiers.</p></div>`;
+      return;
+    }
+    last = runSearch();
+    if (loadout && S.onlyOwned && S.save) last.ids = last.ids.filter((i) => S.save.unlocked.has(db.words[i]));
+    const ids = last.ids, rackSize = loadout ? 0 : E.rackOf(S.rack).size;
+    if (loadout) {
+      const n = ids.length, show = Math.min(n, S.shown.L);
+      status.innerHTML = `<b>${n.toLocaleString("en-US")}</b> collectible ${n === 1 ? "building" : "buildings"}` +
+        (last.blocked ? `, ${last.blocked.toLocaleString("en-US")} more ruled out by the starting-building restrictions` : "") + ".";
+      let h = `<div class="cols" style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr))">`;
+      for (let k = 0; k < show; k++) h += cardHtml(ids[k], rules, 0);
+      h += "</div>";
+      if (show < n) h += `<button type="button" class="btn ghost showmore" data-more="L">Show ${Math.min(PAGE * 2, n - show)} more</button>`;
+      if (!n) h = `<div class="empty"><h2>No buildings match</h2><p>Loosen the stat filters or allow more difficulty tiers.</p><div class="jump"><button type="button" class="btn" data-act="reset-filters">Reset filters</button></div></div>`;
+      out.innerHTML = h;
+      return;
+    }
+    const groups = { T: [], H: [], M: [] };
+    for (let k = 0; k < ids.length; k++) { const kd = db.kind[ids[k]]; groups[kd === 0 ? "T" : kd === 1 ? "H" : "M"].push(ids[k]); }
+    for (const k of "THM") $("n-" + k).textContent = groups[k].length.toLocaleString("en-US");
+    status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word" : "words"} from <b>${esc(S.rack.toUpperCase())}</b>` +
+      (last.blocked ? `. ${last.blocked.toLocaleString("en-US")} more are refused by the level's rules.` : ".");
+    if (!ids.length) { out.innerHTML = noWordsHtml(); return; }
+    const names = { T: "Towers", H: "Harvesters", M: "Modifiers" };
+    let h = '<div class="cols">';
+    for (const k of "THM") {
+      const g = groups[k];
+      if (!g.length) continue;
+      const show = Math.min(g.length, S.shown[k]);
+      h += `<section class="col k-${k}"><h3>${names[k]} <small>${g.length.toLocaleString("en-US")}</small></h3><div class="cards">`;
+      for (let j = 0; j < show; j++) h += cardHtml(g[j], rules, rackSize);
+      h += "</div>";
+      if (show < g.length) h += `<button type="button" class="btn ghost showmore" data-more="${k}">Show ${Math.min(PAGE * 2, g.length - show)} more</button>`;
+      h += "</section>";
+    }
+    out.innerHTML = h + "</div>";
+  }
+
+  /** Nothing to list: say what is in the way and how many words there would be without it. */
+  function noWordsHtml() {
+    const c = looseCounts(), n = (x) => `<b>${x.toLocaleString("en-US")}</b> ${x === 1 ? "word" : "words"}`, tiles = esc(S.rack.toUpperCase());
+    let text, btns = "";
+    if (c.noFilters > 0) {
+      text = `No word from ${tiles} passes your filters. Without the filters these tiles spell ${n(c.noFilters)}.`;
+      btns = `<button type="button" class="btn" data-act="reset-filters">Reset filters</button>`;
+    } else if (c.noManual > 0) {
+      text = `No word from ${tiles} passes the restrictions you set by hand. Without them these tiles spell ${n(c.noManual)}.`;
+      btns = `<button type="button" class="btn" data-act="clear-restrictions">Clear restrictions</button>` + (filtersActive() ? `<button type="button" class="btn ghost" data-act="reset-filters">Reset filters</button>` : "");
+    } else if (c.all > 0) {
+      text = `The level's rules refuse all ${n(c.all)} these tiles can spell.`;
+      btns = `<button type="button" class="btn" data-act="show-refused">Show the refused words</button>`;
+    } else text = `${tiles} spells no word of 3 or more letters.`;
+    return `<div class="empty"><h2>No words</h2><p>${text}</p>${btns ? `<div class="jump">${btns}</div>` : ""}</div>`;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Use every tile: the fewest words that empty the rack
+  // ------------------------------------------------------------------------------------------
+  function planKinds() {
+    if (S.plan && S.plan.kinds === "T") return "T";
+    if (S.plan && S.plan.kinds === "TH") return "TH";
+    return undefined;
+  }
+  function renderPlan() {
+    const box = $("plan");
+    if (!S.plan || S.mode !== "rack" || !db) { box.hidden = true; box.innerHTML = ""; $("b-cover").classList.remove("on"); return; }
+    $("b-cover").classList.add("on");
+    const size = E.rackOf(S.rack).size, rules = rulesNow();
+    const seg = `<span class="seg" role="group" aria-label="Words to use">${[["", "Any word"], ["TH", "Towers and harvesters"], ["T", "Towers only"]].map(([v, l]) => `<button type="button" data-plan="${v}" aria-pressed="${(S.plan.kinds || "") === v}">${l}</button>`).join("")}</span>`;
+    let h = `<h2><span>Use every tile</span>${seg}<button class="x" type="button" data-act="plan-close" aria-label="Close">&times;</button></h2>`;
+    if (size < 3) h += `<p class="plan-sum">Put at least three tiles on the rack.</p>`;
+    else {
+      const r = E.coverRack(db, { rack: S.rack, kinds: planKinds(), rules, applyWordRules: S.hideBlocked, built: builtWords() });
+      const used = size - r.unused.length, what = S.plan.kinds === "T" ? "tower" : S.plan.kinds === "TH" ? "tower or harvester" : "word";
+      if (!r.words.length) h += `<p class="plan-sum">No ${what} can be spelled from these tiles${S.hideBlocked && rules && E.hasWordRules(rules) ? " under the level's rules" : ""}.</p>`;
+      else {
+        h += `<p class="plan-sum">` + (r.unused ? `<b>${r.words.length} ${r.words.length === 1 ? what : what + "s"}</b> use ${used} of the ${size} tiles. Left over: <b class="left">${esc(r.unused.toUpperCase().split("").join(" "))}</b>. No set of ${what}s uses more.` :
+          `<b>${r.words.length} ${r.words.length === 1 ? what : what + "s"}</b> ${r.words.length === 1 ? "uses" : "use"} all ${size} tiles${r.words.length > 1 ? "; no smaller set does" : ""}.`) + (r.exact ? "" : " This rack is large, so this is a good split rather than a proven best one.") + `</p>`;
+        h += `<div class="plan-words">${r.words.map((i) => cardHtml(i, rules, 0)).join("")}</div>`;
+        if (r.others.length) h += `<p class="plan-alt"><span class="lab">Or</span> ${r.others.map((ws) => `<span class="alt">${ws.map((i) => `<button type="button" class="wlink" data-i="${i}">${db.words[i].toUpperCase()}</button>`).join(" + ")}</span>`).join("")}</p>`;
+        h += `<p class="hint">Build them in any order: each is spelled from the tiles the others leave. Press Remove these letters on a word as you play it.</p>`;
+      }
+    }
+    box.innerHTML = h; box.hidden = false;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Detail panel
+  // ------------------------------------------------------------------------------------------
+  const pct = (x) => fmt(x * 100, 1) + "%";
+  function specialText(name, v) {
+    const r = 0.35 * v;
+    switch (name) {
+      case "crit": return `${pct(E.critChance(v))} of hits deal ×${fmt(E.critMult(v), 2)} damage.`;
+      case "splash": return `Each hit also deals ${pct(Math.min(0.4, 0.15 + 0.0125 * v))} of its damage within ${fmt(0.85 * Math.sqrt(v))} units.`;
+      case "pierce": return `Each shot passes through up to ${fmt(v)} more enemies in a line 7 units long.`;
+      case "chain": return `Each shot bounces up to ${fmt(v)} times to enemies within 3.5 units, 10% weaker per bounce.`;
+      case "multishot": return `Each attack fires ${fmt(v)} extra shots at other enemies in range.`;
+      case "slow": return `Hits slow the enemy by ${fmt(E.slowPct(v), 1)}% for 2 seconds (80% at 300).`;
+      case "stun": return `${fmt(Math.min(100, v), 1)}% chance per hit to stun for 0.6 seconds.`;
+      case "knockback": return `Hits push enemies back ${fmt(0.06 * v)} units. Minibosses and bosses are immune.`;
+      case "poison": return `Each hit deals ${fmt(v)} poison damage per second for 3 seconds.`;
+      case "armor_shred": return `Hits remove ${fmt(v)} enemy armor for 4 seconds, and the tower deals ${fmt(2 * v, 1)}% more damage to minibosses and bosses.`;
+      case "heal_aura": return `Heals buildings within ${fmt(r)} units by ${fmt((5 * v) / 12)} HP per second, itself included.`;
+      case "dmg_buff_aura": return `Other buildings within ${fmt(r)} units deal ${fmt(Math.min(200, 2 * v), 1)}% more damage.`;
+      case "firerate_buff_aura": return `Other buildings within ${fmt(r)} units gain ${fmt(Math.min(200, (35 * v) / 12), 1)}% attack speed.`;
+      case "armor_buff_aura": return `Other buildings within ${fmt(r)} units gain ${fmt(v / 6)} armor.`;
+      case "slow_aura": return `Enemies within ${fmt(r)} units are slowed by ${fmt(100 * (v <= 12 ? (0.4 * v) / 12 : Math.min(0.66, 0.66 - 0.26 * Math.pow(1 - (Math.min(v, 50) - 12) / 38, 2))), 1)}%.`;
+      case "burn_aura": return `Enemies within ${fmt(v <= 15 ? 4.55 + 0.13 * v : 6.5 + 1.56 * Math.log(1 + (v - 15) / 12))} units take ${fmt((7.56 * v) / 12)} burn damage per second.`;
+      case "harvest_aura": return `Other harvesters within ${fmt(3.5 + 0.1 * v)} units harvest ${fmt(Math.min(200, (20 * v) / 12), 1)}% more and faster.`;
+      case "multi_harvest": return `Each harvest also takes from up to ${fmt(v)} more resource nodes in range.`;
+      case "curse": return `Enemies it hits take ${fmt(v)}% more damage from every source for 5 seconds.`;
+    }
+    return "";
+  }
+
+  function levelHtml(lv, forWord) {
+    if (!lv) return "";
+    const t = meta.tiers[lv.tier];
+    let h = `<dl class="stats"><dt>Difficulty</dt><dd><span class="tdot" style="--tc:var(${TIER_COLOR[lv.tier]})">${esc(t.name)}</span> <small>letter values ${lv.points}, score ${fmt(lv.score, 1)}</small></dd>` +
+      `<dt>Rank needed</dt><dd>${lv.rank} <small>${esc(meta.rankNames[lv.rank])}</small></dd><dt>Waves</dt><dd>${lv.waves}</dd>`;
+    if (lv.mods) h += `<dt>Faction</dt><dd>${esc(lv.faction)}</dd><dt>Terrain</dt><dd>${esc(lv.terrain)}</dd>`;
+    h += "</dl>";
+    if (!lv.mods) h += `<p class="lv-note">Loading level mods.</p>`;
+    else if (lv.mods.length) h += `<ul class="mods">${lv.mods.map((m) => `<li>${esc(m.text)}</li>`).join("")}</ul>`;
+    else h += `<p class="lv-note">No level mods${forWord ? "" : "; enemies attack from one side"}.</p>`;
+    return h;
+  }
+
+  function renderDetail() {
+    const body = $("d-body");
+    if (S.sel < 0 || !db) return;
+    const r = E.record(db, S.sel), B = meta.base, kc = KIND_CLASS(r);
+    const d = (v, base, dec = 2) => { const x = v - base; return Math.abs(x) < 0.005 ? "" : ` <small class="${x > 0 ? "up" : "down"}">(${x > 0 ? "+" : ""}${fmt(x, dec)})</small>`; };
+    $("d-title").textContent = r.kind === "T" ? (r.cursed ? "Cursed tower" : "Tower") : r.kind === "H" ? "Harvester" : "Modifier";
+    let h = `<div class="${kc}"><div class="d-head"><div><h3 class="d-word"${r.length > 10 ? ' style="font-size:19px"' : ""}>${r.word}</h3>` +
+      `<p class="d-kind">${esc(r.cursed ? "cursed tower" : r.kindName)} · ${r.length} letters · ${r.points} letter points · strength ${fmt(r.budget, 1)}</p></div>` +
+      `<span class="blk big" aria-hidden="true">${r.word.charAt(0)}</span></div>`;
+    if (r.kind === "T") {
+      h += `<dl class="stats"><dt>HP</dt><dd>${fmt(r.health)}${d(r.health, B.T.h)}</dd><dt>Armor</dt><dd>${fmt(r.armor)}${d(r.armor, B.T.a)}</dd>` +
+        `<dt>Dmg</dt><dd>${fmt(r.damage)}${d(r.damage, B.T.d)}</dd><dt>Atk Spd</dt><dd>${fmt(r.attackSpeed)} <small>(${fmt(r.aps)}/sec)</small></dd>` +
+        `<dt>Range</dt><dd>${fmt(r.range)}${d(r.range, B.T.r)}${r.range > E.BASE_RANGE + 0.005 ? ` <small>reaches ${fmt(r.reach)}</small>` : ""}</dd>` +
+        `<dt>Est. DPS</dt><dd>${fmt(r.dps, 1)} <small>one target, before armor</small></dd></dl>`;
+    } else if (r.kind === "H") {
+      h += `<dl class="stats"><dt>Harvests</dt><dd>${esc(r.resources.join(", "))}</dd><dt>Amount</dt><dd>${fmt(r.amount)}${d(r.amount, B.H.m)} <small>counts as ${Math.round(r.amount)}</small></dd>` +
+        `<dt>Interval</dt><dd>${fmt(r.interval)}s${Math.abs(r.interval - B.H.i) > 0.0005 ? ` <small class="${r.interval < B.H.i ? "up" : "down"}">(${r.interval < B.H.i ? "" : "+"}${fmt(r.interval - B.H.i)}s)</small>` : ""}</dd>` +
+        `<dt>Range</dt><dd>${fmt(r.range)}${d(r.range, B.H.r)}</dd><dt>HP</dt><dd>${fmt(r.health)}${d(r.health, B.H.h)}</dd><dt>Armor</dt><dd>${fmt(r.armor)}</dd>` +
+        `<dt>Est. rate</dt><dd>${fmt(r.rate, 1)} <small>wood per minute; ore and crystal are slower</small></dd></dl>`;
+    }
+    if (r.deltas.length || r.specials.length) {
+      h += `<div class="d-sec"><h3>${r.kind === "T" || r.kind === "H" ? "Specials" : "What it adds to a building"}</h3>`;
+      for (const [stat, op, v] of r.deltas) {
+        const label = E.STAT_LABEL[stat];
+        let note = "";
+        if (stat === "attack_speed") { const a = op === "mult" ? 2 * v : 2 + v; note = ` On a plain tower: 2 to ${fmt(a)} (${fmt(E.apsOf(a))} attacks per second).`; }
+        else if (stat === "damage") note = ` On a plain tower: 15 to ${fmt(op === "mult" ? 15 * v : 15 + v)}.`;
+        else if (stat === "range") note = ` On a plain tower: 5.32 to ${fmt(op === "mult" ? 5.32 * v : 5.32 + v)}.`;
+        else if (stat === "toughness") note = ` On a plain tower: 100 to ${fmt(op === "mult" ? 100 * v : 100 + v)}.`;
+        else if (stat === "harvest_speed") { const f = op === "mult" ? 1 + 1.5 * (v - 1) : 1 + 1.8 * v; note = ` On a plain harvester: one harvest every 3.2s becomes ${fmt(Math.max(0.3, 3.2 / f))}s.`; }
+        else if (stat === "harvest_amount") note = ` On a plain harvester: 2 to ${fmt(op === "mult" ? 2 * v : 2 + v)}.`;
+        h += `<p class="sp-line"><b>${op === "mult" ? "×" + fmt(v, 3) : (v >= 0 ? "+" : "") + fmt(v)} ${esc(label)}</b>${note}</p>`;
+      }
+      for (const [name, v] of r.specials) h += `<p class="sp-line"><b>${esc(E.STAT_LABEL[name])} ${fmt(v)}</b> ${specialText(name, v)}</p>`;
+      h += "</div>";
+    }
+    if (r.cursed) h += `<div class="d-sec"><h3>Cursed word</h3><p>Built as a tower with plain stats and a Curse. Each cursed tower also rolls one random penalty when built:</p><ul class="mods">${meta.curseEffects.map((x) => `<li class="info">${esc(x)}</li>`).join("")}</ul></div>`;
+    if (r.classes && r.classes.length) h += `<div class="d-sec"><h3>Secret classes met by its own stats</h3>${r.classes.map((c) => `<span class="cls" title="${esc(E.CLASSES.find((x) => x[0] === c)[3])}">${esc(c)}</span>`).join("")}<p>${esc(E.CLASSES.find((x) => x[0] === r.classes[0])[3])}</p></div>`;
+    const ups = [...new Set(r.word)].filter((ch) => S.tint[ch] || (S.link && S.link.letters && S.link.letters[ch.toUpperCase()]));
+    if (ups.length) {
+      // With the game link the upgrades are known exactly: add up what this word's tiles bring.
+      let total = "";
+      const SIM = simReady();
+      if (SIM && S.link && Object.keys(S.link.letters).length) {
+        const b = SIM.letterBonus(r.word, S.link.letters), parts = [];
+        for (const k of ["damage", "range", "armor", "hp", "attack_speed", "harvest_amount"]) if (b[k]) parts.push(`+${fmt(b[k])} ${k.replace(/_/g, " ")}`);
+        if (b.harvest_reduce) parts.push(`${fmt(b.harvest_reduce)}s off the harvest interval`);
+        for (const k of Object.keys(b.specials)) parts.push(`+${fmt(b.specials[k])} ${(E.STAT_LABEL[k] || k.replace(/_/g, " ")).toLowerCase()}`);
+        if (parts.length) total = `<p>Built from these tiles it gains <b>${esc(parts.join(", "))}</b> on top of the stats above.</p>`;
+      }
+      h += `<div class="d-sec"><h3>Upgraded letters in this word</h3>${ups.map((ch) => `<p class="sp-line"><b>${ch.toUpperCase()}</b> ${esc(upgradeText(ch))}</p>`).join("")}${total}</div>`;
+    }
+    const qs = E.questsOf(db, S.sel).filter((k) => k !== "class");
+    if (qs.length) h += `<div class="d-sec"><h3>Quests this word counts toward</h3>${qs.map((k) => `<span class="cls" title="${esc(questTip(k))}">${esc(questLabel(k))}</span>`).join("")}</div>`;
+    h += masteryHtml(r);
+    if (r.isLevel) h += `<div class="d-sec"><h3>Level Preview</h3><p>Clear the level ${r.word.toUpperCase()} to add this building to your collection.</p>${levelHtml(E.levelOf(db, levels, S.sel), true)}</div>`;
+    else if (r.kind === "Q" || r.kind === "A") h += `<div class="d-sec"><p>Modifiers are not levels. Attach one to a building; a building holds two.</p></div>`;
+    h += `<div class="actions">`;
+    if (S.mode === "rack" && E.search(db, { rack: S.rack, minLen: r.length, maxLen: r.length, starts: r.word }).ids.includes(S.sel)) h += `<button type="button" class="btn" data-act="remove">Remove these letters</button>`;
+    if (r.isLevel) {
+      const inL = S.loadout.includes(r.word);
+      h += `<button type="button" class="btn" data-act="loadout">${inL ? "Remove from loadout" : "Add to loadout"}</button>` +
+        `<button type="button" class="btn ghost" data-act="level">Play this level</button>`;
+    }
+    h += `<a class="btn ghost" style="text-decoration:none" href="https://en.wiktionary.org/wiki/${r.word}" target="_blank" rel="noopener">Definition</a></div></div>`;
+    body.innerHTML = h;
+    $("detail").classList.add("open");
+  }
+
+  /** Word mastery: what a mastered copy of the word is built with, and the three goals that master it. */
+  function masteryHtml(r) {
+    if (!r.isLevel || r.cursed || (r.kind !== "T" && r.kind !== "H")) return "";
+    const SIM = simReady();
+    if (!SIM) { loadSim().then(() => { if (S.sel === r.i) renderDetail(); }).catch(() => {}); return ""; }
+    const m = SIM.masteredWord(db, r.i), mask = (S.save && S.save.mastery[r.word]) | 0, done = mask === 7;
+    let h = `<div class="d-sec"><h3>Word mastery${done ? ' <span class="star" title="You have mastered this word">★ mastered</span>' : ""}</h3>`;
+    if (m) {
+      const ch = [], add = (label, now, was, dec) => { if (Math.abs(now - was) > 0.004) ch.push(`<span>${label} <b>${fmt(now, dec)}</b> <small>from ${fmt(was, dec)}</small></span>`); };
+      if (r.kind === "T") { add("DMG", m.damage, r.damage); add("ATK SPD", E.attackSpeedOf(m.interval), r.attackSpeed); add("RANGE", m.range, r.range); }
+      else { add("AMOUNT", m.amount, r.amount); if (Math.abs(m.interval - r.interval) > 0.0004) ch.push(`<span>EVERY <b>${fmt(m.interval)}s</b> <small>from ${fmt(r.interval)}s</small></span>`); add("RANGE", m.range, r.range); }
+      add("HP", m.health, r.health); add("ARMOR", m.armor, r.armor);
+      for (let k = 0; k < r.specials.length; k++) { const [name, v] = r.specials[k], mv = m.specials[k] ? m.specials[k][1] : v * 1.4; ch.push(`<span>${esc(E.STAT_LABEL[name].toUpperCase())} <b>${fmt(mv)}</b> <small>from ${fmt(v)}</small></span>`); }
+      h += ch.length ? `<p>${done ? "Built" : "Once mastered it is built"} with every lead over a plain ${r.kind === "T" ? "tower" : "harvester"} grown by 40%, from the rack or the loadout:</p><p class="mstats">${ch.join("")}</p>` :
+        `<p>Mastery grows by 40% whatever a word does better than a plain ${r.kind === "T" ? "tower" : "harvester"}. This word has plain stats, so mastering it changes nothing.</p>`;
+    }
+    if (!mastery) {
+      h += `<p><button type="button" class="btn ghost small" data-act="mastery-goals">Show its three mastery goals</button></p>`;
+    } else {
+      const goals = SIM.masteryGoals(db, mastery, r.i);
+      if (goals) {
+        const W = r.word.toUpperCase(), lv = (g) => (g.level < 0 ? "a level" : `<button type="button" class="wlink" data-lvgo="${g.word}">${g.word.toUpperCase()}</button>`);
+        const text = [(g) => `Clear ${lv(g)} with ${W} as the only word in your loadout.`, (g) => `Score ${g.score} or more on ${lv(g)} with ${W} in your loadout.`, (g) => `Clear ${lv(g)} and complete its major quest with ${W} in your loadout.`];
+        h += `<ol class="mgoals">${goals.map((g, k) => `<li${mask & (1 << k) ? ' class="done"' : ""}>${text[k](g)}</li>`).join("")}</ol>`;
+      }
+    }
+    return h + `<p class="hint">Mastery opens at rank 5. Doing all three goals with the word in your loadout masters it.</p></div>`;
+  }
+  /** The player's own progress: from the game's save file, or from the game link. */
+  function setSave(save, source) {
+    S.save = { rank: save.rank | 0, unlocked: new Set((save.unlocked || []).map((w) => String(w).toLowerCase())), mastery: save.mastery || {}, rackBonus: save.rackBonus | 0, source };
+    $("own-row").hidden = false;
+    $("l-save-note").textContent = `${S.save.unlocked.size} buildings unlocked, ${Object.values(S.save.mastery).filter((m) => m === 7).length} mastered, rank ${S.save.rank} (${source.replace(", updated", "")}).`;
+    if (S.rank !== S.save.rank && source !== "game link, updated") { S.rank = Math.min(8, S.save.rank); $("rank").value = String(S.rank); S.tiers = S.tiers.map((_, k) => (k <= S.rank ? 1 : 0)); renderChips(); }
+    update(); if (S.sel >= 0) renderDetail();
+  }
+  /** Fixed on a level of the top tier: the starting letters and the order relics are offered in come from the level's name. */
+  function fixedHtml(lv) {
+    const SIM = simReady();
+    if (!SIM) { loadSim().then(renderLevel).catch(() => {}); return `<p class="lv-note">Loading this level's fixed draws.</p>`; }
+    try {
+      const mods = SIM.modsFromTexts(lv.mods, lv.word), base = SIM.startingHand({ levelWord: lv.word, difficulty: 7, mods, rackBonus: 0 }).tiles, more = SIM.startingHand({ levelWord: lv.word, difficulty: 7, mods, rackBonus: 4 }).tiles;
+      const mini = (t, cls) => [...t].map((ch) => `<span class="mini${cls || ""}">${ch}</span>`).join("");
+      const deck = SIM.relicDecks(lv.word).deck, per = mods.oneRelicChoice ? 1 : 3, name = (i) => { const r = SIM.data.relics[i]; return `<span class="relic" title="${esc(r.desc)}">${esc(r.name.charAt(0) + r.name.slice(1).toLowerCase())}</span>`; };
+      const usable = deck.filter((i) => !(mods.oneRelicChoice && SIM.data.relics[i].id === "scorched"));
+      let offers = "";
+      for (let k = 0; k < 5; k++) offers += `<li><small>${SIM.data.relicBuyCosts[Math.min(k, SIM.data.relicBuyCosts.length - 1)]} ore</small> ${usable.slice(k * per, k * per + per).map(name).join("")}</li>`;
+      return `<details class="fixed" data-open="fixed"${open.fixed ? " open" : ""}><summary>Fixed on this Void level</summary><p class="gline"><span class="lab2">Starting letters</span>${mini(base)}${more.length > base.length ? mini(more.slice(base.length), " dim") : ""}<small>${more.length > base.length ? "the paler tiles come with the +2 rack talents" : ""}</small></p>` +
+        `<p class="gline"><span class="lab2">Relic offers, in order</span></p><ol class="offers">${offers}</ol><p class="hint">Void levels deal the same starting letters and offer relics in the same order to everyone. A relic you already hold is skipped, and Collector is offered only while you hold fewer than four.</p></details>`;
+    } catch (e) { return ""; }
+  }
+
+  /** A quest's title as the game writes it, with this level's count, letter or word filled in. */
+  function gameQuestTitle(q) {
+    const info = meta.quests.list.find((x) => x.id === q.kind) || { title: q.name || "" };
+    return info.title.replace(/^\d+(?= )/, String(q.target)).replace(/^(USE|HOLD|MINE OUT) \d+/, (m, a) => `${a} ${q.target}`).replace("{L}", q.letter || "?").replace("<WORD>", (q.word || "").toUpperCase());
+  }
+  /** The finder's key for a game quest, or "" when the quest does not depend on the word made. */
+  function gameQuestKey(q) {
+    const info = meta.quests.list.find((x) => x.id === q.kind), word = String(q.word || "").toLowerCase();
+    if (!info) return "";
+    if ((q.kind === 25 || q.kind === 28) && word && db.index.has(word)) return "word:" + word;
+    return info.key === "letter" ? (q.letter ? "letter:" + String(q.letter).toLowerCase() : "") : info.key;
+  }
+  const open = { fixed: false, quests: false, seed: false };
+  let levelQuestsNow = null;
+  /** The quests a level gives. They follow from its name, so they are the same on every attempt. */
+  function questsHtml(lv) {
+    const SIM = simReady();
+    levelQuestsNow = null;
+    if (!SIM) { loadSim().then(renderLevel).catch(() => {}); return ""; }
+    let q;
+    try { q = SIM.levelQuests({ levelWord: lv.word, difficulty: lv.tier, mods: SIM.modsFromTexts(lv.mods, lv.word) }); } catch (e) { return ""; }
+    if (!q.major && !q.minors.length) return "";
+    levelQuestsNow = q;
+    const hold = q.majorIf.map((x) => `<li class="major"><span>${esc(gameQuestTitle(x))} <small>major, if the map holds that much ${esc(x.resource)}</small></span></li>`).join("");
+    const major = q.major ? `<li class="major"><span>${esc(gameQuestTitle(q.major))} <small>major${q.majorIf.length ? ", otherwise" : ""}</small></span></li>` : "";
+    const minors = q.minors.map((m) => `<li><span>${esc(gameQuestTitle(m))}</span><b>+${esc(String(m.reward).toLowerCase())}</b>${m.kind === 28 && m.word ? `<span class="answer">answer <b>${esc(m.word.toUpperCase())}</b></span>` : ""}</li>`).join("");
+    const showing = new Set(q.minors.map((m) => m.kind)), later = q.order.filter((k) => !showing.has(k)).slice(0, 6).map((k) => meta.quests.list.find((x) => x.id === k)).filter(Boolean);
+    return `<details class="fixed" data-open="quests"${open.quests ? " open" : ""}><summary>Quests on this level</summary><ul class="glist">${hold}${major}${minors}</ul>` +
+      (later.length ? `<p class="gline"><span class="lab2">Minor quests after these, in order</span>${later.map((x) => `<span class="relic" title="${esc(x.tip)}">${esc(x.title.replace("MAKE '<WORD>'", "MAKE A NAMED WORD"))}</span>`).join("")}</p>` : "") +
+      `<p><button type="button" class="btn ghost small" data-act="use-level-quests">Put these in my quests</button></p>` +
+      `<p class="hint">A level's quests follow from its name, so every attempt gets the same ones, the Mystery Word included. Quests appear from rank 4.</p></details>`;
+  }
+  /**
+   * The attempt's seed, worked out from the starting letters (tiers below Void). The seed decides the relic offers and the
+   * letter-upgrade cards, so finding it shows them before they are bought. The search runs in background workers.
+   */
+  let hunt = null;
+  function seedHtml(lv) {
+    if (lv.tier >= 7 || (S.link && S.link.game === "level")) return "";
+    const SIM = simReady();
+    if (!SIM || !SIM.findDraftSeeds) return "";
+    let body;
+    if (hunt && hunt.level === lv.word) {
+      if (hunt.running) body = `<p class="gline">Searching for the seed that deals <b>${esc(hunt.hand)}</b>: ${Math.round((100 * hunt.done) / hunt.total)}% <button type="button" class="btn ghost small" data-act="seed-stop">Stop</button></p>`;
+      else if (!hunt.seeds.length) body = `<p class="gline">No seed deals <b>${esc(hunt.hand)}</b> in that order on this level. The rack has to be exactly as the level dealt it: nothing played, moved, shuffled or sorted.</p><p><button type="button" class="btn ghost small" data-act="seed-find">Search again</button></p>`;
+      else {
+        const mods = SIM.modsFromTexts(lv.mods, lv.word), name = (i) => { const r = SIM.data.relics[i]; return `<span class="relic" title="${esc(r.desc)}">${esc(r.name.charAt(0) + r.name.slice(1).toLowerCase())}</span>`; };
+        body = `<p class="gline">${hunt.seeds.length === 1 ? "One seed deals" : hunt.seeds.length + " seeds deal"} <b>${esc(hunt.hand)}</b>${hunt.seeds.length > 1 ? ". They differ in what they offer; your first relic offer or upgrade draft shows which is yours" : ""}.</p>` + hunt.seeds.map((seed) => {
+          let o, d;
+          try { o = SIM.rollOffer({ levelWord: lv.word, difficulty: lv.tier, draftSeed: seed, active: [], mods }); d = SIM.rollCards({ draftSeed: seed, crystalUpgrades: 0, buffs: {}, mods }); } catch (e) { return ""; }
+          return `<div class="gdraw"><span class="lab">Seed ${seed}</span><small>first relic offer</small>${o.offer.filter((i) => i >= 0).map(name).join("")}<small>first letter upgrade cards</small>${d.cards.map((x) => `<span class="relic"><span class="mini t-${esc(x.tierName)}">${esc(x.letter)}</span>+${fmt(x.value)} ${esc(String(x.title || x.key).toLowerCase())}</span>`).join("")}</div>`;
+        }).join("") + `<p class="hint">A restart before wave 3 starts keeps the seed, so it deals these letters and offers again.</p>`;
+      }
+    } else body = `<p class="gline">On this tier the relic offers and the letter-upgrade cards follow from a seed drawn for the attempt, and the seed can be worked out from your starting letters. With the rack showing exactly what the level dealt, in the order dealt:</p><p><button type="button" class="btn ghost small" data-act="seed-find">Find the seed</button></p>`;
+    return `<details class="fixed" data-open="seed"${open.seed ? " open" : ""}><summary>This attempt's relic offers and upgrade cards</summary>${body}</details>`;
+  }
+  function stopHunt() { if (hunt) { for (const w of hunt.workers) w.terminate(); hunt.workers = []; hunt.running = false; } }
+  function startHunt() {
+    const lv = levelInfo(), SIM = simReady(), hand = S.rack.toUpperCase();
+    if (!lv || !lv.mods || !SIM) return;
+    stopHunt();
+    const mods = SIM.modsFromTexts(lv.mods, lv.word);
+    hunt = { level: lv.word, hand, done: 0, total: 64, seeds: [], running: /^[A-Z]{6,}$/.test(hand), workers: [] };
+    open.seed = true;
+    if (!hunt.running) { renderLevel(); return; }
+    // 10 tiles are dealt, plus 2 for each rack talent, less the level's rack penalty: the hand's length tells the talents
+    const rackBonus = Math.max(0, hand.length - 10 + (mods.rackSizePenalty || 0)), span = 2147483648 / hunt.total;
+    const src = `importScripts(${JSON.stringify(new URL("sim.js?v=1", location.href).href)});onmessage=function(e){var m=e.data;if(m.data)BabbleSim.init(m.data);var r=BabbleSim.findDraftSeeds(m.job);postMessage({seeds:r.seeds});};`;
+    let next = 0;
+    const mine = hunt, give = (w, first) => { if (next >= mine.total) return false; const k = next++; w.postMessage({ data: first ? SIM.data : null, job: { hand, mods, rackBonus, from: k * span, to: (k + 1) * span } }); return true; };
+    const n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
+    for (let k = 0; k < n; k++) {
+      let w;
+      try { w = new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))); } catch (e) { break; }
+      w.onmessage = (e) => {
+        if (hunt !== mine) return;
+        mine.done++; for (const sd of e.data.seeds) if (!mine.seeds.includes(sd)) mine.seeds.push(sd);
+        if (!give(w, false) && mine.done >= mine.total) stopHunt();
+        renderLevel();
+      };
+      w.onerror = () => { if (hunt === mine) { stopHunt(); renderLevel(); } };
+      mine.workers.push(w); give(w, true);
+    }
+    if (!mine.workers.length) mine.running = false;
+    renderLevel();
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Level panel
+  // ------------------------------------------------------------------------------------------
+  function renderLevel() {
+    const info = $("lv-info"), note = $("lv-note"), name = E.cleanWord($("lv-name").value);
+    note.className = "lv-note";
+    document.body.removeAttribute("data-terrain");
+    if (!db) return;
+    if (!name) {
+      info.innerHTML = "";
+      note.textContent = S.mode === "rack" ? "Every word is also a level. Type the one you are playing to apply its word rules." : "Type the level you plan to play to apply its starting-building rules.";
+      return;
+    }
+    const i = db.index.get(name);
+    if (i === undefined || !db.isLevel[i]) {
+      info.innerHTML = "";
+      if (S.level) note.textContent = "";
+      else { note.className = "lv-note err"; note.textContent = i === undefined ? (name.length < 3 ? "Level names have 3 or more letters." : `${name.toUpperCase()} is not in the game's word list.`) : `${name.toUpperCase()} is a ${db.kind[i] >= 2 ? "modifier" : "cursed word"}, so it is not a level.`; }
+      return;
+    }
+    const lv = E.levelOf(db, levels, i), t = meta.tiers[lv.tier];
+    if (lv.terrain) document.body.setAttribute("data-terrain", lv.terrain);
+    let h = `<div class="lv-facts"><span>Difficulty: <b style="color:var(${TIER_COLOR[lv.tier]})">${esc(t.name)}</b></span><span>Waves: <b>${lv.waves}</b></span>`;
+    if (lv.mods) h += `<span>Faction: <b>${esc(lv.faction)}</b></span><span>Terrain: <b>${esc(lv.terrain)}</b></span>`;
+    h += `</div>`;
+    if (!lv.mods) h += `<p class="lv-note">Loading level mods.</p>`;
+    else if (!lv.mods.length) h += `<p class="mods-h">Level Mods:</p><p class="lv-note" style="margin-top:2px">None. Only the 3-letter minimum applies.</p>`;
+    else {
+      const rack = S.mode === "rack";
+      h += `<p class="mods-h">Level Mods:</p><ul class="mods">` + lv.mods.map((m) => {
+        const one = E.rulesFrom([m]);
+        const applied = rack ? (E.hasWordRules(one) || one.uniqueTowerFirst || one.uniqueTowerLen || one.uniqueModLen) : E.hasStarterRules(one);
+        const cls = applied ? "rule" : one.tiles.length ? "tilerule" : "info";
+        return `<li class="${cls}">${esc(m.text)}</li>`;
+      }).join("") + "</ul>";
+      const r = E.rulesFrom(lv.mods);
+      if (rack && (r.uniqueTowerFirst || r.uniqueTowerLen || r.uniqueModLen)) h += `<p class="hint">List the words you have built under Restrictions so the unique-letter and unique-length rules can be checked.</p>`;
+      if (!rack && r.loadoutLimit) h += `<p class="hint">This level lets you bring ${r.loadoutLimit} starting buildings.</p>`;
+    }
+    if (lv.mods && lv.tier === 7) h += fixedHtml(lv);
+    if (lv.mods && S.mode === "rack") h += questsHtml(lv) + seedHtml(lv);
+    info.innerHTML = h;
+    note.textContent = "";
+  }
+
+  function suggest() {
+    const box = $("lv-sugg"), p = E.cleanWord($("lv-name").value);
+    if (!db || p.length < 2 || p === S.level) { box.hidden = true; return; }
+    let lo = 0, hi = db.n;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (db.words[mid] < p) lo = mid + 1; else hi = mid; }
+    const hits = [];
+    for (let i = lo; i < db.n && hits.length < 8 && db.words[i].startsWith(p); i++) if (db.isLevel[i]) hits.push(i);
+    if (!hits.length) { box.hidden = true; return; }
+    box.innerHTML = hits.map((i) => `<li><button type="button" data-lv="${db.words[i]}"><span>${db.words[i]}</span><small style="color:var(${TIER_COLOR[db.tier[i]]})">${esc(meta.tiers[db.tier[i]].name)}</small></button></li>`).join("");
+    box.hidden = false;
+  }
+  function setLevel(w) {
+    S.level = w || "";
+    $("lv-name").value = S.level.toUpperCase();
+    $("lv-sugg").hidden = true;
+    renderLevel(); update();
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Rack and loadout bars
+  // ------------------------------------------------------------------------------------------
+  const cleanRack = (s) => String(s).toLowerCase().replace(/[ _*]/g, "?").replace(/[^a-z?]/g, "").slice(0, RACK_MAX);
+  const TIER_NAMES = ["", "silver", "gold", "diamond"];
+  /** The crystal upgrade on a letter, as far as it is known: exact from the game link, or only its tier from the tile's tint. */
+  function letterUpgrade(ch) {
+    const u = S.link && S.link.letters ? S.link.letters[ch.toUpperCase()] : null;
+    if (u) return { tier: TIER_NAMES[u.tier] || "silver", key: u.key, value: u.value };
+    return S.tint[ch] ? { tier: S.tint[ch] } : null;
+  }
+  /** How many tiles of a word carry an upgraded letter. */
+  function upgradedIn(word) { let n = 0; for (const ch of word) if (letterUpgrade(ch)) n++; return n; }
+  function upgradeText(ch) {
+    const u = letterUpgrade(ch);
+    if (!u) return "";
+    if (u.key) return `${u.tier}: +${fmt(u.value)} ${String(u.key).replace(/_/g, " ")} for each ${ch.toUpperCase()} in the word.`;
+    return `${u.tier} tile on the game's rack, so this letter has a crystal upgrade. The game's LIST button shows what it adds.`;
+  }
+  function renderRack() {
+    const rack = $("rack"), input = $("rack-in");
+    const n = S.rack.length, rows = Math.max(1, Math.ceil((n + (n < RACK_MAX ? 1 : 0)) / RACK_COLS)), total = Math.min(RACK_MAX, rows * RACK_COLS);
+    let h = "";
+    for (let k = 0; k < total; k++) {
+      if (k < n) {
+        const ch = S.rack.charAt(k), wild = ch === "?", up = wild ? null : letterUpgrade(ch);
+        h += `<button type="button" class="tile${wild ? " wild" : ""}${up ? " t-" + up.tier : ""}" data-k="${k}" title="${watch || (S.link && S.link.game === "level") ? "Click to take the game's tiles again" : "Click to remove"}${up ? ". " + esc(upgradeText(ch)) : ""}" aria-label="${wild ? "any-letter tile" : ch.toUpperCase()}"><b>${wild ? "?" : ch}</b>${wild ? "" : `<small>${E.PTS[ch.charCodeAt(0) - 97]}</small>`}</button>`;
+      } else h += `<span class="slot${k === n ? " next" : ""}"></span>`;
+    }
+    if (!n) h += `<span class="ghost" aria-hidden="true">Type your letters</span>`;
+    rack.innerHTML = h;
+    if (cleanRack(input.value) !== S.rack) input.value = S.rack.toUpperCase();
+    $("rack-lab").textContent = n ? "Your tiles" : "Type your letters";
+    $("rack-n").textContent = n ? `${n} ${n === 1 ? "tile" : "tiles"}` : "? stands for any letter";
+    document.querySelector(".hud.only-rack").classList.toggle("await", !n);
+    $("b-reset").hidden = S.rackBase === null || S.rackBase === S.rack;
+  }
+  /** Set the rack. opts.keepBase: a word's letters were taken off, so Reset the rack can put them back. */
+  function setRack(s, opts) {
+    opts = opts || {};
+    S.rack = cleanRack(s);
+    if (!opts.keepBase) S.rackBase = null;
+    for (const k of "THM") S.shown[k] = PAGE;
+    if (S.rack) hideSplash();
+    renderRack(); update();
+    if (opts.focus) focusRack();
+  }
+  function focusRack() {
+    const el = $("rack-in");
+    el.focus({ preventScroll: true });
+    try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* no caret to place */ }
+  }
+  /** Take a word's letters off the rack, as when it is played in the game. */
+  function removeWord(i) {
+    const w = db.words[i], r = rulesNow();
+    if (S.rackBase === null) S.rackBase = S.rack;
+    if (r.uniqueTowerFirst || r.uniqueTowerLen || r.uniqueModLen) { const b = $("r-built"); b.value = (b.value.trim() + " " + w.toUpperCase()).trim(); readManual(); }
+    setRack(E.removeLetters(S.rack, w), { keepBase: true });
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Start screen
+  // ------------------------------------------------------------------------------------------
+  function showSplash() {
+    S.splash = true;
+    $("splash").hidden = false; document.body.classList.add("splashing");
+    $("sp-share").hidden = !canShare();
+    $("sp-share-note").textContent = canShare() ? "" : "This browser cannot share a window. Type your letters or paste a screenshot.";
+    $("sp-type").value = "";
+    if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) $("sp-type").focus();
+  }
+  function hideSplash() {
+    if (!S.splash) return;
+    S.splash = false;
+    $("splash").hidden = true; document.body.classList.remove("splashing");
+  }
+
+  function slotLimit() {
+    const r = rulesNow();
+    return Math.min(SLOTS_BY_RANK[S.rank], r.loadoutLimit || 5);
+  }
+  function renderSlots() {
+    if (!db) return;
+    const limit = slotLimit(), rules = rulesNow();
+    let h = "", bad = 0;
+    for (let k = 0; k < 5; k++) {
+      const w = S.loadout[k];
+      if (w) {
+        const r = E.record(db, db.index.get(w)), ok = E.starterAllowed(w, rules) && k < limit;
+        if (!ok) bad++;
+        h += `<button type="button" class="lslot ${KIND_CLASS(r)}" data-slot="${k}" title="Remove ${w.toUpperCase()}"${ok ? "" : ' style="border-color:#ff8c84"'}><span class="blk" aria-hidden="true">${w.charAt(0)}</span><span class="nm">${w}</span></button>`;
+      } else h += k < limit ? `<span class="lslot empty-slot">empty slot</span>` : `<span class="lslot empty-slot locked">locked</span>`;
+    }
+    $("slots").innerHTML = h;
+    $("l-note").textContent = bad ? `${bad} of these cannot start on the chosen level or rank.` : `${limit} of 5 slots open at this rank${rules.loadoutLimit ? " and level" : ""}.`;
+  }
+  function toggleLoadout(w) {
+    const k = S.loadout.indexOf(w);
+    if (k >= 0) S.loadout.splice(k, 1);
+    else if (S.loadout.length < 5) S.loadout.push(w);
+    renderSlots(); renderDetail(); saveHash();
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Controls
+  // ------------------------------------------------------------------------------------------
+  function chip(label, cls, attrs, on) { return `<button type="button" class="chip ${cls}" ${attrs} aria-pressed="${on ? "true" : "false"}">${esc(label)}</button>`; }
+  function renderChips() {
+    const loadout = S.mode === "loadout";
+    $("kinds").innerHTML = chip("Tower", "k-T", 'data-kind="T"', S.kinds.T) + chip("Harvester", "k-H", 'data-kind="H"', S.kinds.H) + (loadout ? "" : chip("Modifier", "k-M", 'data-kind="M"', S.kinds.M));
+    $("res").innerHTML = chip("Wood", "r-w", 'data-res="w"', S.res.w) + chip("Ore", "r-o", 'data-res="o"', S.res.o) + chip("Crystal", "r-c", 'data-res="c"', S.res.c);
+    const keys = S.allStats ? E.STAT_KEYS : E.STAT_KEYS.filter((k) => FIRST_STATS.includes(k) || S.stats.has(k));
+    $("stats").innerHTML = keys.map((k) => chip(E.STAT_LABEL[k], "", `data-stat="${k}"`, S.stats.has(k))).join("");
+    $("stats-more").textContent = S.allStats ? "Fewer stats" : "More stats";
+    $("stats-more").setAttribute("aria-expanded", S.allStats);
+    $("f-adj").setAttribute("aria-pressed", S.adjacent ? "true" : "false");
+    renderQuests();
+    if (meta) $("tiers").innerHTML = meta.tiers.map((t, k) => `<button type="button" class="chip tier" style="--tc:var(${TIER_COLOR[k]})" data-tier="${k}" aria-pressed="${S.tiers[k] ? "true" : "false"}" title="${t.levels.toLocaleString("en-US")} levels, rank ${k} needed">${esc(t.name)}</button>`).join("");
+  }
+  /** Text for a quest test; the points quest carries the game's number. */
+  function questLabel(k) {
+    if (isLetterQuest(k)) return `Uses the letter ${k.charAt(7).toUpperCase()}`;
+    if (isWordQuest(k)) return `Make ${k.slice(5).toUpperCase()}`;
+    return k === "pts" && meta ? `${meta.quests.pointsWord}+ points` : E.QUEST_LABEL[k];
+  }
+  /** The game's own quest titles and wording for a quest test, for tooltips. */
+  function questTip(k) {
+    if (isLetterQuest(k)) return `Words that contain ${k.charAt(7).toUpperCase()}: the USE quests count every copy of the letter in a word.`;
+    if (isWordQuest(k)) return `The one word a quest asks for: ${k.slice(5).toUpperCase()} (MAKE a named word, or the answer to a MYSTERY WORD).`;
+    const what = E.QUESTS.find((q) => q[0] === k)[2].replace("the quest's number", meta ? String(meta.quests.pointsWord) : "the quest's number");
+    const qs = meta ? meta.quests.list.filter((q) => q.key === k && q.offered) : [];
+    const names = qs.map((q) => `${q.title.replace("<WORD>", "a named word")} (${q.pool} quest): ${q.tip}`).join(" | ");
+    return `Words with ${what}.` + (names ? " " + names : "") + (k === "class" ? " No word has three classes alone; modifiers add the rest." : "");
+  }
+  const QUEST_GROUPS = [["Length", ["len3", "len4", "len5", "len6", "len7", "w7p", "w8p", "w12p"]], ["Repeats", ["triple", "quad", "pairs", "bookend", "palin"]],
+    ["Letters", ["pts", "yonly", "vowelheavy"]], ["Named", ["goal", "mystery", "cursed", "class"]]];
+  /** The Quests tab: the player's quests in order of want, and the list to add from. */
+  function renderQuests() {
+    if (!meta) return;
+    const n = S.quests.length;
+    $("q-mine").innerHTML = S.quests.map((k, at) => `<li><span class="qn">${at + 1}</span><span class="qt" title="${esc(questTip(k))}">${esc(questLabel(k))}</span>` +
+      `<button type="button" data-qup="${at}" aria-label="Move ${esc(questLabel(k))} up"${at ? "" : " disabled"}>&#9650;</button>` +
+      `<button type="button" data-qdown="${at}" aria-label="Move ${esc(questLabel(k))} down"${at < n - 1 ? "" : " disabled"}>&#9660;</button>` +
+      `<button type="button" data-qdel="${at}" aria-label="Remove ${esc(questLabel(k))}">&times;</button></li>`).join("");
+    $("q-none").hidden = n > 0; $("q-opts").hidden = n < 2;
+    $("st-qn").textContent = n ? String(n) : "";
+    $("q-add").innerHTML = QUEST_GROUPS.map(([name, keys]) => `<div class="qgrp"><span class="lab">${name}</span>${keys.map((k) =>
+      `<button type="button" class="chip q" data-quest="${k}" aria-pressed="${S.quests.includes(k) ? "true" : "false"}" title="${esc(questTip(k))}">${esc(questLabel(k))}</button>`).join("")}</div>`).join("");
+    for (const b of $("q-mode").children) b.setAttribute("aria-pressed", (b.dataset.v === "all") === S.questAll ? "true" : "false");
+    $("q-keep").checked = S.questKeep;
+  }
+  function setSide(side) {
+    S.side = side === "quests" || (side === "game" && !$("st-game").hidden) ? side : "rules";
+    for (const k of ["rules", "quests", "game"]) { $("side-" + k).hidden = S.side !== k; $("st-" + k).setAttribute("aria-selected", S.side === k); }
+    if (S.side === "game") renderGame();
+  }
+  function renderSort() {
+    const opts = [["budget", "Strength"], ["length", "Length"], ["points", "Letter points"], ["alpha", "A to Z"], ["dps", "Tower DPS"], ["rate", "Harvest rate"], ["quests", "Quests moved"]];
+    $("sort").innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("") +
+      `<optgroup label="By stat">${E.STATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</optgroup>`;
+    $("sort").value = S.sort;
+  }
+  /** A quest was picked or dropped: sort by quests moved while any is chosen, and back to strength after. */
+  function questsChanged() {
+    const any = S.quests.length > 0;
+    if (any && S.sort === "budget") S.sort = "quests";
+    if (!any && S.sort === "quests") S.sort = "budget";
+    $("sort").value = S.sort; S.shown.L = PAGE * 2;
+    for (const k of "THM") S.shown[k] = PAGE;
+    renderChips(); update();
+  }
+  function toggleQuest(k) {
+    const at = S.quests.indexOf(k);
+    if (at >= 0) S.quests.splice(at, 1);
+    else { if (!S.quests.length) S.questKeep = true; S.quests.push(k); }   // a first quest starts out hiding the words that do not move it
+    questsChanged();
+  }
+  function setMode(m) {
+    S.mode = m === "loadout" ? "loadout" : "rack";
+    document.body.className = "mode-" + S.mode;
+    for (const t of document.querySelectorAll(".tabs button")) t.setAttribute("aria-selected", t.dataset.mode === S.mode);
+    if (S.mode !== "rack") hideSplash();
+    renderChips(); renderLevel(); update();
+  }
+  /** Every filter off. The player's quests stay listed and go on deciding the order; they stop hiding words. */
+  function resetFilters() {
+    S.kinds = { T: true, H: true, M: true }; S.res = {}; S.stats = new Set(); S.starts = S.ends = S.contains = ""; S.minLen = S.maxLen = 0;
+    S.sort = S.quests.length ? "quests" : "budget"; S.tiers = [1, 1, 1, 1, 1, 1, 1, 1]; S.rank = 8;
+    S.questAll = false; S.questKeep = false; S.adjacent = false; S.useAll = false;
+    for (const id of ["f-starts", "f-ends", "f-contains", "f-min", "f-max"]) $(id).value = "";
+    $("sort").value = S.sort; $("rank").value = "8"; $("o-all").checked = false;
+    renderChips(); update();
+  }
+  function clearRestrictions() { $("r-clear").click(); }
+  function readManual() {
+    const seg = (id) => { const b = $(id).querySelector('[aria-pressed="true"]'); return b ? b.dataset.v : ""; };
+    S.manual = {
+      minLen: +$("r-minlen").value || 3, minPts: +$("r-minpts").value || 0, valN: +$("r-valn").value, valMin: +$("r-valmin").value,
+      double: seg("r-double"), start: seg("r-start"), end: seg("r-end"), letter: E.cleanWord($("r-letter").value).charAt(0),
+      ufirst: $("r-ufirst").checked, ulen: $("r-ulen").checked, umod: $("r-umod").checked,
+    };
+    S.built = $("r-built").value;
+    S.starter = { double: $("s-double").checked, unique: $("s-unique").checked, max6: $("s-max6").checked, ends: $("s-ends").checked, vowel: $("s-vowel").checked, first: E.cleanWord($("s-first").value).charAt(0) };
+  }
+
+  let hashTimer = 0;
+  function saveHash() {
+    clearTimeout(hashTimer);
+    hashTimer = setTimeout(() => {
+      const p = new URLSearchParams();
+      if (S.mode === "loadout") p.set("m", "l");
+      if (S.rack) p.set("r", S.rack);
+      if (S.level) p.set("lv", S.level);
+      if (S.loadout.length) p.set("lo", S.loadout.join("."));
+      if (S.tiers.some((x) => !x)) p.set("t", S.tiers.map((x) => (x ? 1 : 0)).join(""));
+      if (S.quests.length) p.set("q", S.quests.join("."));
+      if (S.questAll) p.set("qa", "1");
+      if (!S.questKeep) p.set("qk", "0");
+      if (S.adjacent) p.set("dd", "1");
+      const h = p.toString();
+      history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
+    }, 250);
+  }
+  function loadHash() {
+    const p = new URLSearchParams(location.hash.slice(1));
+    if (p.get("m") === "l") S.mode = "loadout";
+    if (p.get("r")) S.rack = cleanRack(p.get("r"));
+    if (p.get("lv")) S.level = E.cleanWord(p.get("lv"));
+    if (p.get("lo")) S.loadout = p.get("lo").split(".").map(E.cleanWord).filter(Boolean).slice(0, 5);
+    if (/^[01]{8}$/.test(p.get("t") || "")) S.tiers = [...p.get("t")].map((c) => +c);
+    S.quests = [...new Set((p.get("q") || "").split(".").filter((k) => E.QUEST_KEYS.includes(k) || isLetterQuest(k) || isWordQuest(k)))];
+    const ql = E.cleanWord(p.get("ql")).charAt(0);          // links made before quests could be ordered
+    if (ql && !S.quests.includes("letter:" + ql)) S.quests.push("letter:" + ql);
+    S.questAll = p.get("qa") === "1"; S.questKeep = p.get("qk") !== "0"; S.adjacent = p.get("dd") === "1";
+    if (S.quests.length) S.sort = "quests";
+  }
+
+  function update() {
+    render(); renderSlots(); saveHash();
+  }
+  /** A link opened in a tab that already shows the page changes only the hash. */
+  function applyHash() {
+    if (!db) return;
+    S.mode = "rack"; S.rack = ""; S.rackBase = null; S.level = ""; S.loadout = []; S.tiers = [1, 1, 1, 1, 1, 1, 1, 1];
+    if (S.sort === "quests") S.sort = "budget";
+    loadHash();
+    $("sort").value = S.sort;
+    S.loadout = S.loadout.filter((w) => db.index.has(w) && db.isLevel[db.index.get(w)]);
+    if (S.level && !(db.index.has(S.level) && db.isLevel[db.index.get(S.level)])) S.level = "";
+    $("lv-name").value = S.level.toUpperCase();
+    renderRack(); setMode(S.mode);
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Reading the game: a screenshot, or the game's window shared with the page. All of it runs here in
+  // the browser (reader.js); no picture is sent anywhere.
+  // ------------------------------------------------------------------------------------------
+  let readerLoading = null, watch = null, levelList = null;
+  const READ_MAX_H = 1600, WATCH_MS = 500;
+  function loadReader() {
+    if (window.BabbleReader) return Promise.resolve(window.BabbleReader);
+    if (!readerLoading) readerLoading = new Promise((res, rej) => {
+      const add = (src, next) => { const el = document.createElement("script"); el.src = src; el.onload = next; el.onerror = () => { readerLoading = null; rej(new Error("reader")); }; document.head.appendChild(el); };
+      add("reader-data.js?v=2", () => add("reader.js?v=2", () => res(window.BabbleReader)));
+    });
+    return readerLoading;
+  }
+  const levelWords = () => levelList || (levelList = db.words.filter((w, i) => db.isLevel[i]));
+  function note(text, keepBar) { $("watch-note").textContent = text; $("watchbar").hidden = !text && !keepBar; }
+  const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+  /** The strip of the picture that holds the rack, shown small so a reader can see what was read. */
+  function drawView(cv, rack) {
+    const view = $("watch-view"), ctx = view.getContext("2d");
+    if (!rack) { view.width = 120; view.height = 40; ctx.fillStyle = "#2a2a2a"; ctx.fillRect(0, 0, 120, 40); return; }
+    const xs = rack.tiles.map((t) => t.x), ys = rack.tiles.map((t) => t.y), pad = rack.size * 0.25;
+    const x0 = Math.max(0, Math.min(...xs) - pad), y0 = Math.max(0, Math.min(...ys) - pad);
+    const x1 = Math.min(cv.width, Math.max(...xs) + rack.size + pad), y1 = Math.min(cv.height, Math.max(...ys) + rack.size + pad);
+    const k = Math.min(2, 80 / (y1 - y0), 900 / (x1 - x0));
+    view.width = Math.max(40, Math.round((x1 - x0) * k)); view.height = Math.max(20, Math.round((y1 - y0) * k));
+    ctx.drawImage(cv, x0, y0, x1 - x0, y1 - y0, 0, 0, view.width, view.height);
+    ctx.lineWidth = 2;
+    for (const t of rack.tiles) { ctx.strokeStyle = t.score < 0.6 || t.score - t.next < 0.04 ? "#d32f2f" : "#2e7d32"; ctx.strokeRect((t.x - x0) * k + 1, (t.y - y0) * k + 1, t.size * k - 2, t.size * k - 2); }
+  }
+  /** Letters whose tiles the game shows tinted: an upgrade bought with crystal. */
+  function takeTints(rack) {
+    const tint = {};
+    for (const t of rack.tiles) if (t.tint === "silver" || t.tint === "gold" || t.tint === "diamond") tint[t.ch] = t.tint;
+    const same = Object.keys(tint).length === Object.keys(S.tint).length && Object.keys(tint).every((k) => S.tint[k] === tint[k]);
+    if (!same) { S.tint = tint; return true; }
+    return false;
+  }
+  const tintText = () => { const ks = Object.keys(S.tint).sort(); return ks.length ? ` Upgraded: ${ks.map((k) => `${k.toUpperCase()} (${S.tint[k]})`).join(", ")}.` : ""; };
+
+  /** A quick fingerprint of the part of the frame that holds the rack and the level name: the frame is read again only when it changes. */
+  function bandPrint(img, g) {
+    const W = img.width, H = img.height, d = img.data;
+    const x0 = Math.max(0, Math.round(g.x0 - g.pitch * 11)), x1 = Math.min(W, Math.round(g.x0 + g.pitch * 15.5));
+    let h = 2166136261;
+    const band = (ya, yb) => { for (let y = Math.max(0, Math.round(ya)); y < Math.min(H, Math.round(yb)); y += 3) for (let x = x0, p = (y * W + x0) * 4; x < x1; x += 3, p += 12) h = Math.imul(h ^ ((d[p] >> 2) + (d[p + 1] >> 2) * 64 + (d[p + 2] >> 2) * 4096), 16777619); };
+    band(g.y0 - g.pitch * 0.2, g.y0 + g.pitch * 3.1);
+    band(g.y0 - g.pitch * 15.4, g.y0 - g.pitch * 12.9);
+    return h | 0;
+  }
+
+  /** Read one picture of the game and apply it. live: a frame of the shared window. force: take what is read now. */
+  function applyRead(img, cv, live, force) {
+    const R = window.BabbleReader, w = watch;
+    const got = R.readGame(img, levelWords(), live && w ? w.geom : null);
+    let rack = got.rack;
+    // A shared window can show other things. The game keeps its rack along the bottom.
+    if (live && rack && rack.y0 < img.height * 0.5) rack = null;
+    const level = rack && got.level && got.level.sure ? got.level.word : "";
+    if (!live) {
+      drawView(cv, rack);
+      if (!rack) { note("No rack found in that picture. It needs to show the game's bottom bar with your tiles."); return got; }
+      takeTints(rack);
+      setRack(rack.letters);
+      if (level && level !== S.level) setLevel(level);
+      note(`Read ${plural(rack.tiles.length, "tile")}: ${rack.letters.toUpperCase()}.` + (level ? ` Level ${level.toUpperCase()}.` : "") + tintText() + (rack.unsure ? ` ${plural(rack.unsure, "tile")} outlined in red ${rack.unsure === 1 ? "was" : "were"} hard to read: check ${rack.unsure === 1 ? "it" : "them"}.` : ""));
+      return got;
+    }
+    if (!w) return got;
+    w.reads++; w.readAt = Date.now();
+    let letters = rack ? rack.letters : null;
+    if (!rack && w.geom && R.slotsEmpty(img, w.slots)) letters = "";
+    if (rack) {
+      w.geom = { x0: rack.x0, y0: rack.y0, size: rack.size, pitch: rack.pitch };
+      w.slots = { tiles: rack.tiles.map((t) => ({ x: t.x, y: t.y })), size: rack.size };
+      drawView(cv, rack);
+    }
+    // Act on what two frames in a row agree on, so a tile caught mid-slide is not read. A click on the rack takes the frame as it is.
+    const agreed = letters !== null && (force || letters === w.last);
+    if (agreed && (force || letters !== w.applied)) {
+      w.applied = letters;
+      const tinted = rack ? takeTints(rack) : false;
+      if (letters !== S.rack || tinted || force) setRack(letters);
+    } else if (rack && letters === w.applied && takeTints(rack)) { renderRack(); render(); }
+    w.settled = letters !== null && letters === w.last;
+    w.last = letters;
+    if (level && (force || level === w.lastLevel) && level !== S.level) setLevel(level);
+    w.lastLevel = level;
+    w.text = letters === null ? "No rack in view right now; your letters stay as they are." :
+      letters === "" ? "The rack is empty." :
+      `${plural(letters.length, "tile")}: ${letters.toUpperCase()}.` + (level ? ` Level ${level.toUpperCase()}.` : "") + tintText() + (rack && rack.unsure ? ` ${plural(rack.unsure, "tile")} outlined in red hard to read.` : "") +
+      (letters !== null && S.rack !== letters ? " The rack below differs from the game: click the tiles to take the game's again." : "");
+    paintWatch();
+    return got;
+  }
+  function paintWatch() {
+    const w = watch, el = $("watch-state");
+    if (S.link) return;                      // the link's exact reading is what the line reports
+    if (!w) { el.hidden = true; return; }
+    const age = w.readAt ? Math.max(0, Math.round((Date.now() - w.seenAt) / 1000)) : -1;
+    el.hidden = false;
+    el.textContent = w.reads ? `Watching the game · checked ${age < 2 ? "just now" : age + " s ago"}` : "Watching the game · waiting for the first picture";
+    note("Watching. " + (w.text || "Looking for the rack."), true);
+  }
+
+  async function readPicture(blob) {
+    if (!db) return;
+    try { await loadReader(); } catch (e) { note("The reader did not load. Check the connection and try again."); return; }
+    let bmp;
+    try { bmp = await createImageBitmap(blob); } catch (e) { note("That file is not a picture this browser can open."); return; }
+    const k = Math.min(1, READ_MAX_H / bmp.height, 5200 / bmp.width), cv = document.createElement("canvas");
+    cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    const ctx = cv.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+    if (S.mode !== "rack") setMode("rack");
+    hideSplash();
+    return applyRead(ctx.getImageData(0, 0, cv.width, cv.height), cv, false, false);
+  }
+  /** For tests: read a picture already drawn on a canvas. */
+  function readCanvas(cv, live) { return applyRead(cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height), cv, !!live, false); }
+
+  /** Calls fn every ms from a worker, whose clock the browser does not slow down when the page is in the background. */
+  function ticker(ms, fn) {
+    try {
+      const wk = new Worker(URL.createObjectURL(new Blob([`setInterval(function(){postMessage(0)},${ms})`], { type: "text/javascript" })));
+      wk.onmessage = fn;
+      return () => wk.terminate();
+    } catch (e) { const t = setInterval(fn, ms); return () => clearInterval(t); }
+  }
+
+  async function startWatch() {
+    if (!db || watch) return;
+    if (!canShare()) { note("This browser cannot share a window. Type your letters or paste a screenshot."); return; }
+    // The browser's window picker must open straight from the click, so the reader loads alongside it.
+    const reader = loadReader().catch(() => null);
+    let stream;
+    try {
+      // Windows and tabs only: on a whole screen this page's own rack would be in the picture too.
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: "window", frameRate: { ideal: 5, max: 10 } }, audio: false, monitorTypeSurfaces: "exclude", selfBrowserSurface: "exclude" });
+    } catch (e) { note(e && e.name === "NotAllowedError" ? "No window was shared." : "This browser could not share a window."); return; }
+    if (!(await reader)) { for (const t of stream.getTracks()) t.stop(); note("The reader did not load. Check the connection and try again."); return; }
+    const video = document.createElement("video"), track = stream.getVideoTracks()[0];
+    video.muted = true; video.playsInline = true; video.srcObject = stream;
+    try { await video.play(); } catch (e) { /* frames still arrive */ }
+    watch = { stream, track, video, cv: document.createElement("canvas"), stop: null, last: null, applied: null, lastLevel: "", geom: null, slots: null, print: 0, settled: false, reads: 0, readAt: 0, seenAt: 0, text: "", whole: (track.getSettings() || {}).displaySurface === "monitor" };
+    track.addEventListener("ended", () => stopWatch("The shared window closed."));
+    $("b-watch").textContent = "Stop sharing"; $("b-watch").classList.add("on");
+    document.body.classList.add("watching");
+    if (S.mode !== "rack") setMode("rack");
+    hideSplash(); renderRack(); paintWatch();
+    // Polls on its own from here on: twice a second, and at once when the page comes back into view.
+    watch.stop = ticker(WATCH_MS, () => watchTick(false));
+    watchTick(false);
+  }
+  function watchTick(force) {
+    const w = watch;
+    if (!w) return;
+    const vw = w.video.videoWidth, vh = w.video.videoHeight;
+    if (!vw || !vh) { paintWatch(); return; }
+    const k = Math.min(1, READ_MAX_H / vh), cw = Math.round(vw * k), ch = Math.round(vh * k);
+    if (w.cv.width !== cw || w.cv.height !== ch) { w.cv.width = cw; w.cv.height = ch; w.geom = null; w.slots = null; }
+    const ctx = w.cv.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(w.video, 0, 0, cw, ch);
+    const img = ctx.getImageData(0, 0, cw, ch);
+    w.seenAt = Date.now();
+    // Nothing moved on the bar since a settled read: no need to read it again.
+    const print = w.geom ? bandPrint(img, w.geom) : 0;
+    if (!force && w.geom && w.settled && print === w.print) { paintWatch(); return; }
+    w.print = print;
+    applyRead(img, w.cv, true, force);
+    if (w.whole && w.reads === 1) note("Watching. You shared a whole screen: if this page is on that screen too, share the game's window instead.", true);
+  }
+  /** Take the game's tiles as they are on screen now, over anything typed or removed here. */
+  function resyncWatch() { if (watch) { watch.settled = false; watchTick(true); } }
+  function stopWatch(msg) {
+    if (!watch) return;
+    if (watch.stop) watch.stop();
+    for (const t of watch.stream.getTracks()) t.stop();
+    watch = null;
+    $("b-watch").textContent = "Share your rack"; $("b-watch").classList.remove("on");
+    document.body.classList.remove("watching");
+    $("watch-state").hidden = true;
+    renderRack(); paintLink();
+    note(msg || "");
+  }
+
+  function wire() {
+    document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode); });
+    // rack: the tiles are the text field. A field kept out of sight holds the letters so that phones show a keyboard.
+    const rin = $("rack-in");
+    rin.addEventListener("input", () => setRack(rin.value));
+    rin.addEventListener("focus", () => $("rack").classList.add("focus"));
+    rin.addEventListener("blur", () => $("rack").classList.remove("focus"));
+    $("rackcol").addEventListener("click", (e) => {
+      if (e.target.closest(".rack-btns") || e.target.closest("button.pill")) return;
+      // While the game is shared, a click on the tiles takes the game's tiles again.
+      if (S.link && S.link.game === "level") { linkLook(true); return; }
+      if (watch) { resyncWatch(); return; }
+      const t = e.target.closest(".tile");
+      if (t) setRack(S.rack.slice(0, +t.dataset.k) + S.rack.slice(+t.dataset.k + 1), { focus: true });
+      else if (e.target.closest(".rack") || e.target.closest(".rack-top")) focusRack();
+    });
+    $("b-shuffle").addEventListener("click", () => { const a = [...S.rack]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } setRack(a.join(""), { keepBase: true }); });
+    $("b-alpha").addEventListener("click", () => setRack([...S.rack].sort().join(""), { keepBase: true }));
+    $("b-empty").addEventListener("click", () => setRack("", { focus: true }));
+    $("b-reset").addEventListener("click", () => { if (S.rackBase !== null) setRack(S.rackBase); });
+    $("b-cover").addEventListener("click", () => { S.plan = S.plan ? null : { kinds: "" }; render(); if (S.plan) $("results").scrollTo({ top: 0, behavior: "smooth" }); });
+    $("b-hint").addEventListener("click", openHint);
+    document.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "Escape") { if (!$("hint").hidden) closeHint(); else if (S.splash) hideSplash(); return; }
+      if (S.mode !== "rack" || !$("hint").hidden) return;
+      const tag = (e.target.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "select" || tag === "textarea") return;
+      // Typing anywhere on the page goes to the rack (to the start screen's field while that is up).
+      if (/^[a-zA-Z?]$/.test(e.key) || (e.key === "Backspace" && S.rack && !S.splash)) { if (S.splash) $("sp-type").focus(); else focusRack(); }
+    });
+    // start screen
+    $("sp-type").addEventListener("input", (e) => { const v = cleanRack(e.target.value); if (v) { setRack(v); focusRack(); } });
+    $("sp-share").addEventListener("click", startWatch);
+    $("sp-plan").addEventListener("click", (e) => { e.preventDefault(); setMode("loadout"); });
+    // screen reading
+    $("b-watch").hidden = !canShare();
+    $("b-watch").addEventListener("click", () => (watch ? stopWatch("Stopped sharing.") : startWatch()));
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && watch) watchTick(false); });
+    $("b-shot").addEventListener("click", () => $("shot-file").click());
+    $("shot-file").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) readPicture(f); });
+    document.addEventListener("paste", (e) => {
+      const item = [...((e.clipboardData && e.clipboardData.items) || [])].find((x) => x.kind === "file" && x.type.startsWith("image/"));
+      if (item) { e.preventDefault(); readPicture(item.getAsFile()); }
+    });
+    const hasFile = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+    document.addEventListener("dragover", (e) => { if (hasFile(e)) { e.preventDefault(); document.querySelector(".hud.only-rack").classList.add("dropping"); } });
+    document.addEventListener("dragleave", () => document.querySelector(".hud.only-rack").classList.remove("dropping"));
+    document.addEventListener("drop", (e) => {
+      if (!hasFile(e)) return;
+      e.preventDefault(); document.querySelector(".hud.only-rack").classList.remove("dropping");
+      const f = [...e.dataTransfer.files].find((x) => x.type.startsWith("image/"));
+      if (f) readPicture(f);
+    });
+    // hint
+    $("hint").addEventListener("click", (e) => {
+      if (e.target === e.currentTarget || e.target.closest("[data-ha='close']")) { closeHint(); return; }
+      const b = e.target.closest("button");
+      if (!b || !hint || !simReady()) return;
+      if (b.dataset.hk) { hint.kind = b.dataset.hk; hint.tag = null; if (simReady().hintTags(db, hint.options, hint.kind).tags.length) hint.stage = "tag"; else { hint.word = hintPick(); hint.stage = "word"; } }
+      else if (b.dataset.ht !== undefined) { hint.tag = b.dataset.ht || null; hint.word = hintPick(); hint.stage = "word"; }
+      else if (b.dataset.ha === "again") hint.word = hintPick();
+      else if (b.dataset.ha === "back") { hint.options = hintOptionsNow(simReady()); hint.stage = "kind"; }
+      else if (b.dataset.ha === "show") { S.sel = hint.word; closeHint(); renderDetail(); return; }
+      renderHint();
+    });
+    // options
+    $("o-all").addEventListener("change", (e) => { S.useAll = e.target.checked; update(); });
+    $("o-rules").addEventListener("change", (e) => { S.hideBlocked = e.target.checked; update(); });
+    // filters
+    $("results").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.kind) { S.kinds[b.dataset.kind] = !S.kinds[b.dataset.kind]; renderChips(); update(); }
+      else if (b.dataset.res) { S.res[b.dataset.res] = !S.res[b.dataset.res]; renderChips(); update(); }
+      else if (b.dataset.stat) {
+        const k = b.dataset.stat;
+        if (S.stats.has(k)) { S.stats.delete(k); if (S.sort === k) S.sort = "budget"; }
+        else { S.stats.add(k); if (S.sort === "budget" || E.STAT_KEYS.includes(S.sort)) S.sort = k; }
+        $("sort").value = S.sort; renderChips(); update();
+      } else if (b.dataset.tier) { S.tiers[+b.dataset.tier] = S.tiers[+b.dataset.tier] ? 0 : 1; S.shown.L = PAGE * 2; renderChips(); update(); }
+      else if (b.id === "f-adj") { S.adjacent = !S.adjacent; S.shown.L = PAGE * 2; renderChips(); update(); }
+      else if (b.dataset.focus === "rack") focusRack();
+      else if (b.dataset.more) { S.shown[b.dataset.more] += PAGE * 2; render(); }
+      else if (b.dataset.rack) setRack(b.dataset.rack, { focus: true });
+      else if (b.dataset.rm) removeWord(+b.dataset.rm);
+      else if (b.dataset.plan !== undefined) { S.plan = { kinds: b.dataset.plan }; render(); }
+      else if (b.dataset.act === "plan-close") { S.plan = null; render(); }
+      else if (b.dataset.act === "reset-filters") resetFilters();
+      else if (b.dataset.act === "clear-restrictions") clearRestrictions();
+      else if (b.dataset.act === "show-refused") { S.hideBlocked = false; $("o-rules").checked = false; update(); }
+      else if (b.dataset.act === "share") startWatch();
+      else if (b.dataset.act === "planner") setMode("loadout");
+      else if (b.dataset.i) { S.sel = +b.dataset.i; for (const c of document.querySelectorAll('.card[aria-current="true"]')) c.removeAttribute("aria-current"); if (b.classList.contains("card")) b.setAttribute("aria-current", "true"); renderDetail(); }
+    });
+    // quests tab
+    document.querySelector(".sidetabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setSide(b.dataset.side); });
+    $("side-game").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) { S.sel = +b.dataset.i; renderDetail(); } });
+    $("side-quests").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      const move = (at, to) => { if (to < 0 || to >= S.quests.length) return; const [k] = S.quests.splice(at, 1); S.quests.splice(to, 0, k); questsChanged(); };
+      if (b.dataset.quest) toggleQuest(b.dataset.quest);
+      else if (b.dataset.qup) move(+b.dataset.qup, +b.dataset.qup - 1);
+      else if (b.dataset.qdown) move(+b.dataset.qdown, +b.dataset.qdown + 1);
+      else if (b.dataset.qdel) { S.quests.splice(+b.dataset.qdel, 1); questsChanged(); }
+      else if (b.parentNode.id === "q-mode") { S.questAll = b.dataset.v === "all"; questsChanged(); }
+      else if (b.id === "q-letter-add") addLetterQuest();
+      else if (b.id === "q-word-add") addWordQuest();
+      else if (b.id === "q-clear") { S.quests = []; S.questAll = false; S.questKeep = true; questsChanged(); }
+    });
+    const addLetterQuest = () => { const el = $("q-letter"), c = E.cleanWord(el.value).charAt(0); el.value = ""; if (c && !S.quests.includes("letter:" + c)) { if (!S.quests.length) S.questKeep = true; S.quests.push("letter:" + c); questsChanged(); } };
+    $("q-letter").addEventListener("keydown", (e) => { if (e.key === "Enter") addLetterQuest(); });
+    const addWordQuest = () => {
+      const el = $("q-word"), w = E.cleanWord(el.value);
+      if (!w) return;
+      if (!db.index.has(w)) { el.setCustomValidity("Not in the game's word list"); el.reportValidity(); return; }
+      el.setCustomValidity(""); el.value = "";
+      if (!S.quests.includes("word:" + w)) { if (!S.quests.length) S.questKeep = true; S.quests.push("word:" + w); questsChanged(); }
+    };
+    $("q-word").addEventListener("keydown", (e) => { e.target.setCustomValidity(""); if (e.key === "Enter") addWordQuest(); });
+    $("q-keep").addEventListener("change", (e) => { S.questKeep = e.target.checked; update(); });
+    $("stats-more").addEventListener("click", () => { S.allStats = !S.allStats; renderChips(); });
+    $("tools-toggle").addEventListener("click", (e) => { const open = $("tools").classList.toggle("open"); e.currentTarget.textContent = open ? "Fewer filters" : "More filters"; e.currentTarget.setAttribute("aria-expanded", open); });
+    $("reset").addEventListener("click", resetFilters);
+    const text = (id, key) => $(id).addEventListener("input", (e) => { S[key] = E.cleanWord(e.target.value); S.shown.L = PAGE * 2; update(); });
+    text("f-starts", "starts"); text("f-ends", "ends"); text("f-contains", "contains");
+    $("f-min").addEventListener("input", (e) => { S.minLen = +e.target.value || 0; update(); });
+    $("f-max").addEventListener("input", (e) => { S.maxLen = +e.target.value || 0; update(); });
+    $("sort").addEventListener("change", (e) => { S.sort = e.target.value; update(); });
+    $("rank").addEventListener("change", (e) => { S.rank = +e.target.value; S.tiers = S.tiers.map((_, k) => (k <= S.rank ? 1 : 0)); renderChips(); update(); });
+    // level
+    const ln = $("lv-name");
+    ln.addEventListener("input", () => {
+      const w = E.cleanWord(ln.value), i = db ? db.index.get(w) : undefined;
+      S.level = i !== undefined && db.isLevel[i] ? w : "";
+      renderLevel(); suggest(); update();
+    });
+    ln.addEventListener("keydown", (e) => { if (e.key === "Enter") { const first = $("lv-sugg").querySelector("button"); if (first && !$("lv-sugg").hidden && !S.level) setLevel(first.dataset.lv); else $("lv-sugg").hidden = true; } if (e.key === "Escape") $("lv-sugg").hidden = true; });
+    $("lv-sugg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setLevel(b.dataset.lv); });
+    $("lv-info").addEventListener("toggle", (e) => { const k = e.target.dataset && e.target.dataset.open; if (k) open[k] = e.target.open; }, true);
+    $("lv-info").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]");
+      if (!b) return;
+      if (b.dataset.act === "seed-find") loadSim().then(startHunt);
+      else if (b.dataset.act === "seed-stop") { stopHunt(); renderLevel(); }
+      else if (b.dataset.act === "use-level-quests" && levelQuestsNow) {
+        const q = levelQuestsNow, keys = [];
+        for (const x of [q.major].concat(q.minors)) { const k = x ? gameQuestKey(x) : ""; if (k && !keys.includes(k)) keys.push(k); }
+        S.quests = keys; S.questKeep = false; setSide("quests"); questsChanged();
+      }
+    });
+    $("lv-toggle").addEventListener("click", (e) => { const open = $("level").classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", open); });
+    // restrictions
+    $("level").addEventListener("click", (e) => {
+      const b = e.target.closest(".seg button");
+      if (!b || b.closest("#side-quests")) return;
+      for (const x of b.parentNode.children) x.setAttribute("aria-pressed", x === b);
+      readManual(); update();
+    });
+    const manualEdit = (e) => { if (e.target.id !== "lv-name" && !e.target.closest("#side-quests")) { readManual(); update(); } };
+    $("level").addEventListener("input", manualEdit);
+    $("level").addEventListener("change", manualEdit);
+    const clear = (ids, segs) => () => {
+      for (const id of ids) { const el = $(id); if (el.type === "checkbox") el.checked = false; else el.value = el.id === "r-minlen" ? 3 : el.id === "r-minpts" ? 0 : el.tagName === "SELECT" ? el.options[0].value : ""; }
+      for (const id of segs) for (const x of $(id).children) x.setAttribute("aria-pressed", x.dataset.v === "");
+      readManual(); update();
+    };
+    $("r-clear").addEventListener("click", clear(["r-minlen", "r-minpts", "r-valn", "r-valmin", "r-letter", "r-ufirst", "r-ulen", "r-umod", "r-built"], ["r-double", "r-start", "r-end"]));
+    $("s-clear").addEventListener("click", clear(["s-double", "s-unique", "s-max6", "s-ends", "s-vowel", "s-first"], []));
+    // detail
+    $("d-close").addEventListener("click", () => $("detail").classList.remove("open"));
+    $("d-body").addEventListener("click", (e) => {
+      const go = e.target.closest("button[data-lvgo]");
+      if (go) { setLevel(go.dataset.lvgo); return; }
+      const b = e.target.closest("button[data-act]");
+      if (!b || S.sel < 0) return;
+      const w = db.words[S.sel];
+      if (b.dataset.act === "remove") { removeWord(S.sel); renderDetail(); }
+      else if (b.dataset.act === "mastery-goals") { b.disabled = true; b.textContent = "Loading"; loadMastery().then(() => renderDetail()).catch(() => { b.textContent = "The goals did not load"; }); }
+      else if (b.dataset.act === "loadout") toggleLoadout(w);
+      else if (b.dataset.act === "level") { setLevel(w); $("detail").classList.remove("open"); window.scrollTo({ top: 0 }); }
+    });
+    // loadout
+    $("slots").addEventListener("click", (e) => { const b = e.target.closest("button[data-slot]"); if (b) { S.loadout.splice(+b.dataset.slot, 1); renderSlots(); if (S.sel >= 0) renderDetail(); saveHash(); } });
+    $("l-save").addEventListener("click", () => $("save-file").click());
+    $("save-file").addEventListener("change", (e) => {
+      const f = e.target.files[0]; e.target.value = "";
+      if (!f) return;
+      Promise.all([f.text(), loadSim()]).then(([text, SIM]) => setSave(SIM.readSave(text), "save file")).catch(() => { $("l-save-note").textContent = "That file is not a Towers of Babble save.json."; });
+    });
+    $("own-only").addEventListener("change", (e) => { S.onlyOwned = e.target.checked; S.shown.L = PAGE * 2; update(); });
+    $("l-clear").addEventListener("click", () => { S.loadout = []; renderSlots(); if (S.sel >= 0) renderDetail(); saveHash(); });
+    $("l-copy").addEventListener("click", async (e) => {
+      const b = e.currentTarget;
+      clearTimeout(hashTimer);
+      const p = new URLSearchParams({ m: "l" });
+      if (S.level) p.set("lv", S.level);
+      if (S.loadout.length) p.set("lo", S.loadout.join("."));
+      const url = location.origin + location.pathname + "#" + p.toString();
+      try { await navigator.clipboard.writeText(url); b.textContent = "Copied"; } catch (err) { prompt("Copy this link", url); }
+      setTimeout(() => { b.textContent = "Copy link"; }, 1500);
+    });
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Hint: one suggestion at a time, the way the game's HINT button works, without its crystal cost
+  // ------------------------------------------------------------------------------------------
+  const HINT_KINDS = [["tower", "Tower", "T"], ["harvester", "Harvester", "H"], ["mod", "Modifier", "QA"]];
+  let hint = null;
+  /** What the game's hint would choose from: every word the rack spells that the level accepts, cursed words left out. */
+  function hintOptionsNow(SIM) {
+    const byKind = {}, rules = rulesNow(), built = builtWords();
+    for (const [k, , kinds] of HINT_KINDS) byKind[k] = [...E.search(db, { rack: S.rack, kinds, rules, applyWordRules: true, built }).ids].filter((i) => !SIM.isCursed(db, i));
+    return { kinds: HINT_KINDS.map((x) => x[0]).filter((k) => byKind[k].length), byKind };
+  }
+  function openHint() {
+    if (!db) return;
+    hint = { stage: "load", kind: "", tag: null, word: -1, options: null };
+    renderHint(); $("hint").hidden = false;
+    loadSim().then((SIM) => { if (!hint) return; hint.options = hintOptionsNow(SIM); hint.stage = "kind"; renderHint(); }).catch(() => { if (hint) { hint.stage = "fail"; renderHint(); } });
+  }
+  function closeHint() { $("hint").hidden = true; hint = null; }
+  /** The game reveals one of the words that fit, with odds in proportion to the square of the word's length. */
+  function hintPick() {
+    const list = simReady().hintWords(db, hint.options, hint.kind, hint.tag);
+    let x = Math.random();
+    for (const e of list) { x -= e.chance; if (x <= 0) return e.i; }
+    return list.length ? list[list.length - 1].i : -1;
+  }
+  function renderHint() {
+    const body = $("hint-body"), SIM = simReady(); let h = "";
+    if (hint.stage === "load") h = `<p>Loading the game's hint rules.</p>`;
+    else if (hint.stage === "fail") h = `<p>The hint rules did not load. Check the connection and try again.</p>`;
+    else if (!E.rackOf(S.rack).size) h = `<p>Put your tiles on the rack first.</p>`;
+    else if (hint.stage === "kind") {
+      h = hint.options.kinds.length ? `<p>What do you want to build?</p><div class="hint-row">${HINT_KINDS.filter((x) => hint.options.kinds.includes(x[0])).map(([k, l]) => `<button type="button" class="btn" data-hk="${k}">${l}</button>`).join("")}</div>` :
+        `<p>These tiles spell no word the level accepts. In the game the HINT button would show nothing and charge nothing.</p>`;
+    } else if (hint.stage === "tag") {
+      const t = SIM.hintTags(db, hint.options, hint.kind);
+      h = `<p>Pick a trait for your ${HINT_KINDS.find((x) => x[0] === hint.kind)[1].toLowerCase()}, or take any.</p><div class="hint-row">${t.tags.map((tag) => `<button type="button" class="chip" data-ht="${esc(tag)}">${esc(tag.replace(/_/g, " "))}</button>`).join("")}<button type="button" class="chip" data-ht="" aria-pressed="true">Any</button></div>` +
+        (t.tags.length > t.shown ? `<p class="hint">The game shows eight of these at a time, picked at random (a harvester's resources always among them).</p>` : "");
+    } else {
+      const r = E.record(db, hint.word);
+      h = `<p class="hint-word ${KIND_CLASS(r)}"><span class="blk" aria-hidden="true">${r.word.charAt(0)}</span><b>${r.word.toUpperCase()}</b></p>` +
+        `<div class="hint-row"><button type="button" class="btn" data-ha="again">Another</button><button type="button" class="btn ghost" data-ha="show">Show its stats</button><button type="button" class="btn ghost" data-ha="back">Start over</button></div>`;
+    }
+    body.innerHTML = h + `<p class="hint">Hints here are free and unlimited. In the game the first hint of a level is free and the next four cost 50, 125, 250 and 500 crystal. A hint closed before its word is shown is refunded in full, so opening HINT, choosing a kind and reading the traits costs nothing there either. A kind whose words have no traits is the exception: its word is shown at once and the hint is spent.</p>`;
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Game link. An optional companion program on the player's own computer (not part of this repository) reads the running game
+  // and answers at /state: the exact rack, the level, the quests, letter upgrades, and the state of the
+  // game's random draws. The page asks for it only when the page itself is opened from that computer.
+  // ------------------------------------------------------------------------------------------
+  const LINK_PORT = 8766, LINK_MS = 500;
+  const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && !/[?&]nolink\b/.test(location.search);   // ?nolink: for tests
+  const linkUrl = () => (String(location.port) === String(LINK_PORT) ? "/state" : `http://127.0.0.1:${LINK_PORT}/state`);
+  let link = null, simLoading = null;
+  /** The game's draw, relic, upgrade, hint and mastery rules (sim.js) and their tables (data/sim.json): loaded on first need. */
+  function loadSim() {
+    if (window.BabbleSim && window.BabbleSim.data) return Promise.resolve(window.BabbleSim);
+    if (!simLoading) simLoading = new Promise((res, rej) => {
+      const fail = () => { simLoading = null; rej(new Error("sim")); };
+      const el = document.createElement("script"); el.src = "sim.js?v=1"; el.onerror = fail;
+      el.onload = () => fetch("data/sim.json" + (CFG.dataVersion ? "?v=" + CFG.dataVersion : "")).then((r) => r.json()).then((j) => { window.BabbleSim.init(j); res(window.BabbleSim); }).catch(fail);
+      document.head.appendChild(el);
+    });
+    return simLoading;
+  }
+  const simReady = () => (window.BabbleSim && window.BabbleSim.data ? window.BabbleSim : null);
+  let mastery = null, masteryLoading = null;
+  /** The three mastery goals of every level word (data/mastery.txt, 1.6 MB): fetched when first asked for. */
+  function loadMastery() {
+    if (mastery) return Promise.resolve(mastery);
+    if (!masteryLoading) masteryLoading = loadSim().then((SIM) => fetch("data/mastery.txt" + (CFG.dataVersion ? "?v=" + CFG.dataVersion : "")).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); }).then((t) => (mastery = SIM.parseMastery(t, db)))).catch((e) => { masteryLoading = null; throw e; });
+    return masteryLoading;
+  }
+  async function linkLook(force) {
+    if (!link || link.busy) return;
+    link.busy = true;
+    let st = null;
+    try { const r = await fetch(linkUrl(), { cache: "no-store" }); st = await r.json(); } catch (e) { st = null; }
+    link.busy = false;
+    if (!link) return;
+    if (!st || !st.ok) {
+      // The helper is not running (or stopped): look again now and then, quietly.
+      if (S.link) { S.link = null; $("st-game").hidden = true; if (S.side === "game") setSide("rules"); renderRack(); render(); paintLink(); }
+      return;
+    }
+    applyLink(st, force);
+  }
+  /** The quest keys of this site for the quests the game has given, the major one first. */
+  function linkQuestKeys(st) {
+    const out = [];
+    for (const q of (st.quests && st.quests.active) || []) {
+      if (q.stateName && q.stateName !== "Active") continue;
+      const info = meta.quests.list.find((x) => x.name === q.kindName);
+      const named = (q.kindName === "DefinitionWord" || q.kindName === "SpecificWord") && q.word ? String(q.word).toLowerCase() : "";
+      const key = !info ? "" : named && db.index.has(named) ? "word:" + named : info.key === "letter" ? (q.letter ? "letter:" + String(q.letter).toLowerCase() : "") : info.key;
+      if (key && !out.includes(key)) { if (q.major) out.unshift(key); else out.push(key); }
+    }
+    return out;
+  }
+  function applyLink(st, force) {
+    const first = !S.link;
+    S.link = { st, game: st.game, letters: (st.letters && st.letters.upgrades) || {} };
+    if (first) { $("st-game").hidden = false; loadSim().then(() => { if (S.side === "game") renderGame(); }).catch(() => {}); }
+    if (st.meta && st.meta.unlocked) {
+      const sig = st.meta.unlocked.length + "|" + JSON.stringify(st.meta.mastery || {}) + "|" + st.meta.rank;
+      if (sig !== link.meta) { const again = !!link.meta; link.meta = sig; setSave({ rank: st.meta.rank, unlocked: st.meta.unlocked, mastery: Object.fromEntries(Object.entries(st.meta.mastery || {}).map(([w, m]) => [w.toLowerCase(), m])), rackBonus: st.meta.rackBonus }, again ? "game link, updated" : "game link"); }
+    }
+    let redraw = first;
+    if (st.game === "level" && st.rack) {
+      const letters = cleanRack(String(st.rack.tiles || "") + String(st.rack.staging || ""));
+      if (force || letters !== link.applied) { link.applied = letters; if (letters !== S.rack || force) { if (S.mode !== "rack") setMode("rack"); setRack(letters); redraw = false; } }
+      const lv = String((st.level && st.level.word) || "").toLowerCase();
+      if (lv && lv !== link.level) { link.level = lv; if (db.index.has(lv) && db.isLevel[db.index.get(lv)] && lv !== S.level) setLevel(lv); }
+      // The game's quests go into the Quests tab when they change; the player's order among them is kept.
+      const keys = linkQuestKeys(st), sig = keys.join(".");
+      if (sig !== link.quests) {
+        link.quests = sig;
+        const kept = S.quests.filter((k) => keys.includes(k)), added = keys.filter((k) => !kept.includes(k));
+        if (!S.quests.length && added.length) S.questKeep = false;      // quests from the game start out ordering the list, not hiding words
+        S.quests = kept.concat(added);
+        questsChanged(); redraw = false;
+      }
+      const up = JSON.stringify(S.link.letters);
+      if (up !== link.up) { link.up = up; redraw = true; }
+    }
+    if (redraw) { renderRack(); render(); }
+    paintLink();
+    if (S.side === "game") renderGame();
+  }
+  function paintLink() {
+    const el = $("watch-state");
+    if (S.link) { el.hidden = false; el.textContent = S.link.game === "level" ? "Linked to the game · exact tiles" : S.link.game === "not_running" ? "Game link on · the game is not running" : "Game link on · no level in play"; }
+    else if (!watch) el.hidden = true;
+    document.body.classList.toggle("watching", !!(watch || (S.link && S.link.game === "level")));
+  }
+  function startLink() {
+    if (link || !isLocal) return;
+    link = { stop: null, applied: null, level: "", quests: null, up: "", meta: "", busy: false };
+    // A helper that is not there fails fast on this computer; once it answers, the page follows it twice a second.
+    let slow = 0;
+    link.stop = ticker(LINK_MS, () => { if (S.link || ++slow % 10 === 1) linkLook(false); });
+    linkLook(false);
+  }
+  const QUEST_TITLE = (q) => { const info = meta.quests.list.find((x) => x.name === q.kindName); return info ? info.title.replace(/^\d+ /, "").replace("{L}", q.letter || "?").replace("<WORD>", (q.word || "").toUpperCase()).replace(/^USE \d+/, "USE") : q.kindName; };
+  /** The Game tab: what the link reads from the running game, and what its random draws will give next. */
+  function renderGame() {
+    const box = $("side-game");
+    if (!S.link) { box.innerHTML = ""; return; }
+    const st = S.link.st;
+    if (st.game !== "level") { box.innerHTML = `<h2>Game link</h2><p class="lv-note">${st.game === "not_running" ? "Towers of Babble is not running." : "No level is in play. Start a level and this tab fills in."}</p>`; return; }
+    const res = st.resources || {}, w = st.waves || {}, tiles = (t) => [...String(t || "")].map((ch) => `<span class="mini">${esc(ch.toUpperCase())}</span>`).join("");
+    let h = `<h2>From the running game</h2><p class="gline"><b>${esc(String(st.level.word || "").toUpperCase())}</b> · wave ${w.wave || "?"} of ${w.total || "?"} · ${esc(String(w.phaseName || "").toLowerCase())}</p>` +
+      `<p class="gline">Wood <b>${res.wood | 0}</b> · Ore <b>${res.ore | 0}</b> · Crystal <b>${res.crystal | 0}</b></p>`;
+    // quests, with progress and the answers the game holds
+    const qs = (st.quests && st.quests.active) || [];
+    if (qs.length) h += `<h2>Quests</h2><ul class="glist">${qs.map((q) => {
+      const secret = q.kindName === "DefinitionWord" && q.word ? ` <span class="answer" title="The word the definition describes">answer <b>${esc(q.word.toUpperCase())}</b>${E.search(db, { rack: S.rack, starts: q.word, minLen: q.word.length, maxLen: q.word.length }).ids.length ? " · on your rack now" : ""}</span>` : "";
+      return `<li${q.major ? ' class="major"' : ""}><span>${esc(QUEST_TITLE(q))}${q.major ? " <small>major</small>" : ""}</span><b>${q.progress}/${q.target}</b>${secret}</li>`;
+    }).join("")}</ul>`;
+    // the minor quests the level hands out next, in the order the game has already fixed
+    const order = (st.quests && st.quests.minorOrder) || [], at = (st.quests && st.quests.minorCursor) | 0;
+    const coming = order.slice(at, at + 4).map((q) => meta.quests.list.find((x) => x.name === q.kindName)).filter(Boolean);
+    if (coming.length) h += `<p class="gline"><span class="lab2">Next minor quests</span> ${coming.map((x) => `<span class="relic" title="${esc(x.tip)}">${esc(x.title.replace("MAKE '<WORD>'", "MAKE A NAMED WORD").replace(/USE (\d+) \{L\}s/, "USE $1 OF A LETTER"))}</span>`).join("")}<small>in this order, as each one is claimed; one the level's rules rule out is skipped</small></p>`;
+    // letter upgrades
+    const ups = Object.entries(S.link.letters);
+    h += `<h2>Letter upgrades</h2>` + (ups.length ? `<ul class="glist">${ups.sort().map(([ch, u]) => `<li><span><span class="mini t-${TIER_NAMES[u.tier] || "silver"}">${esc(ch)}</span> ${esc(TIER_NAMES[u.tier] || "")}</span><b>+${fmt(u.value)} ${esc(String(u.key).replace(/_/g, " "))}</b></li>`).join("")}</ul>` : `<p class="lv-note">None yet. Letters upgraded with crystal show here, and their tiles are tinted on the rack.</p>`);
+    // what the random draws give next
+    h += `<div id="g-next">${simReady() ? predictHtml(st, simReady(), tiles) : `<p class="lv-note">Loading the draw rules.</p>`}</div>`;
+    const hint = st.hint || {}, costs = [0, 50, 125, 250, 500];
+    h += `<h2>Hint</h2><p class="gline">${hint.used >= costs.length ? "All five hints of this level are used." : `The next hint costs <b>${costs[hint.used | 0]}</b> crystal (${hint.used | 0} of 5 used).`}</p>`;
+    h += `<p class="hint">Read from the game's memory by the helper on this computer. Nothing is written to the game and nothing leaves this computer.</p>`;
+    box.innerHTML = h;
+  }
+  const camel = (o) => { const out = {}; for (const k of Object.keys(o || {})) out[k.charAt(0).toLowerCase() + k.slice(1)] = o[k]; return out; };
+  /** What the game's random streams give next, worked out from their state in the game's memory. */
+  function predictHtml(st, SIM, tiles) {
+    const mods = camel(st.level.mods), rel = (st.relics && st.relics.active) || [], res = st.resources || {}, w = st.waves || {};
+    const state = { rack: st.rack.tiles, staging: st.rack.staging, capacity: st.rack.capacity, mods, roundVowel: st.rack.roundVowel, letterUses: st.rack.letterUses,
+      minted: rel.includes("minted"), wooden: rel.includes("wooden"), rerollCost: st.rack.rerollCost, rackUpgrades: st.rack.rackUpgrades };
+    const row = (label, body, note) => `<div class="gdraw"><span class="lab">${label}</span>${body}${note ? `<small>${note}</small>` : ""}</div>`;
+    const afford = (cost, have, what) => `${cost} ${what}` + (cost > have ? ` (you have ${have})` : "");
+    let h = `<h2>Next draws</h2>`;
+    try {
+      const g = st.rng && st.rng.game;
+      if (g && g.seedArray) {
+        if (st.rack.tiles) { const r = SIM.reroll(g, state); h += row("Reroll gives", tiles(r.rack), afford(r.cost, res.ore | 0, "ore")); }
+        const up = SIM.rackUpgrade(g, state);
+        if (up.ok) h += row("+Rack adds", tiles(up.drawn), afford(up.cost, res.wood | 0, "wood"));
+        if (st.rack.tiles.length + (st.rack.staging || "").length < st.rack.capacity) { const e = SIM.endWave(g, state); h += row("Refill when the wave ends", tiles(e.drawn), "if nothing else draws first"); }
+        h += `<p class="hint">Reroll, +Rack, the refill and SHUFFLE all take from one stream, in the order you use them. Each SHUFFLE changes what the others give, so shuffling until the reroll looks good is possible.</p>`;
+      }
+      const rs = { levelWord: st.level.word, difficulty: st.level.mods.Difficulty, deterministic: !!(st.relics && st.relics.deterministic), deckPos: (st.relics && st.relics.deckPos) | 0, rng: st.rng && st.rng.relicDraft, active: rel, priceFree: (st.relics && st.relics.priceFree) | 0, mods };
+      const relic = (i) => { const r = SIM.data.relics[i]; return r ? `<span class="relic" title="${esc(r.desc)}">${esc(r.name.charAt(0) + r.name.slice(1).toLowerCase())}</span>` : ""; };
+      if (st.relics && st.relics.draftOpen) h += row("Relic offer on screen", (st.relics.offer || []).filter(Boolean).map((id) => relic(SIM.relicIndex(id))).join(""));
+      else if (rs.rng && rs.rng.seedArray) { const o = SIM.rollOffer(rs); h += row("Next relic offer", o.offer.filter((i) => i >= 0).map(relic).join("") || "none left", afford(SIM.relicCost(rs), res.ore | 0, "ore") + (rs.deterministic ? "; fixed for this level" : "")); }
+      const c = st.rng && st.rng.card;
+      if (st.letters && st.letters.draft && st.letters.draft.open) h += row("Upgrade cards on screen", (st.letters.draft.cards || []).map((x) => `<span class="relic">${esc(x.letter)} ${esc(String(x.typeName || "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase())} +${fmt(x.value)}</span>`).join(""));
+      else if (c && c.seedArray) {
+        const d = SIM.rollCards({ rng: c, crystalUpgrades: st.letters.crystalUpgrades | 0, buffs: st.letters.upgrades || {}, mods, crystalline: rel.includes("crystalline") });
+        if (d.opened && d.cards.length) h += row("Next letter upgrade cards", d.cards.map((x) => `<span class="relic" title="${esc(x.tierName)}${x.upgrade ? ", raises the letter's tier" : ""}"><span class="mini t-${esc(x.tierName)}">${esc(x.letter)}</span>+${fmt(x.value)} ${esc(String(x.title || x.key).toLowerCase())}</span>`).join(""), afford(d.cost, res.crystal | 0, "crystal") + "; each card can be rerolled once");
+      }
+      // the seed of the attempt's hand, relic and card streams
+      const lock = st.seeds ? st.seeds.draftLock : undefined;
+      if (typeof lock === "number") {
+        const redrawn = (w.wave | 0) >= 4 || ((w.wave | 0) === 3 && w.phaseName !== "Prep");
+        if (!redrawn) h += `<p class="gline"><span class="lab2">Attempt seed</span><b>${lock}</b><small>Until wave 3 starts, a restart of this level deals the same starting letters, relic offers and upgrade cards.</small></p>`;
+        else if (!SIM.isDeterministicTier(st.level.mods.Difficulty)) {
+          const hand = SIM.startingHand({ levelWord: st.level.word, difficulty: st.level.mods.Difficulty, draftSeed: lock, mods, rackBonus: (st.meta && st.meta.rackBonus) | 0 });
+          const o1 = SIM.rollOffer({ levelWord: st.level.word, difficulty: st.level.mods.Difficulty, draftSeed: lock, active: [], mods });
+          h += `<p class="gline"><span class="lab2">Next attempt (seed ${lock})</span>${tiles(hand.tiles)}<small>starting letters if you play this level again; first relic offer ${o1.offer.filter((i) => i >= 0).map((i) => SIM.data.relics[i].name.toLowerCase()).join(", ")}</small></p>`;
+        }
+      }
+    } catch (e) { h += `<p class="lv-note">The next draws could not be worked out for this state (${esc(e.message)}).</p>`; }
+    return h;
+  }
+
+  function ads() {
+    if (!CFG.adsenseClient) return;
+    const s = document.createElement("script");
+    s.async = true; s.crossOrigin = "anonymous";
+    s.src = "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=" + encodeURIComponent(CFG.adsenseClient);
+    document.head.appendChild(s);
+    if (CFG.adSlotRail) {
+      $("ad-rail").innerHTML = `<ins class="adsbygoogle" style="display:block" data-ad-client="${esc(CFG.adsenseClient)}" data-ad-slot="${esc(CFG.adSlotRail)}" data-ad-format="auto" data-full-width-responsive="true"></ins>`;
+      (window.adsbygoogle = window.adsbygoogle || []).push({});
+    }
+  }
+
+  async function boot() {
+    wire(); loadHash(); renderChips(); renderSort(); renderRack(); setSide(S.quests.length ? "quests" : "rules");
+    // The start screen shows unless a link already carries a rack, a level or the planner.
+    if (!location.hash.slice(1)) showSplash();
+    window.addEventListener("hashchange", applyHash);
+    $("lv-name").value = S.level.toUpperCase();
+    try {
+      const v = CFG.dataVersion ? "?v=" + CFG.dataVersion : "";
+      const [m, w] = await Promise.all([fetch("data/meta.json" + v).then((r) => r.json()), fetch("data/words.txt" + v).then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })]);
+      meta = m; db = E.parseWords(w, meta);
+      window.BR = { db, S, E, get levels() { return levels; }, readPicture, readCanvas, setRack, startWatch, stopWatch, resyncWatch, get watch() { return watch; }, get link() { return link; }, loadSave: (text) => loadSim().then((SIM) => setSave(SIM.readSave(text), "save file")), applyLink: (st) => { if (!link) link = { stop: null, applied: null, level: "", quests: null, up: "", busy: false }; applyLink(st, false); } };
+    } catch (err) {
+      $("status").textContent = "The word list did not load. Reload the page to try again.";
+      return;
+    }
+    $("rank").innerHTML = meta.rankNames.map((n, k) => `<option value="${k}">${k} ${esc(n)} (up to ${esc(meta.tiers[Math.min(k, 7)].name)})</option>`).join("");
+    $("rank").value = String(S.rank);
+    $("fine-data").innerHTML = `Data from game build ${esc(meta.gameBuild || "?")}, read ${esc(meta.built)}. <a href="about.html">About and privacy</a>`;
+    S.loadout = S.loadout.filter((w) => db.index.has(w) && db.isLevel[db.index.get(w)]);
+    if (S.level && !(db.index.has(S.level) && db.isLevel[db.index.get(S.level)])) S.level = "";
+    setMode(S.mode);
+    renderChips();
+    startLink();
+    if (S.mode === "rack" && !S.rack && !S.splash && window.matchMedia && window.matchMedia("(pointer: fine)").matches) focusRack();
+    fetch("data/levels.txt" + (CFG.dataVersion ? "?v=" + CFG.dataVersion : "")).then((r) => r.text()).then((t) => {
+      levels = E.parseLevels(t, db);
+      renderLevel(); update(); if (S.sel >= 0) renderDetail();
+    }).catch(() => { $("lv-note").textContent = "Level mods did not load; difficulty tiers still work."; });
+    ads();
+  }
+  boot();
+})();
