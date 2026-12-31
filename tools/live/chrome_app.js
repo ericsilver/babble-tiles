@@ -7,7 +7,7 @@ const { launch, sleep } = require("./cdp.js"), fs = require("fs"), path = requir
 const root = path.dirname(path.dirname(__dirname));
 (async () => {
   const [profile, out] = process.argv.slice(2);
-  const c = await launch({ profile, url: "http://127.0.0.1:8765/index.html?nolink", port: 9335, extra: ["--window-size=1500,1150"] });
+  const c = await launch({ profile, url: process.env.BR_URL || "http://127.0.0.1:8765/index.html?nolink", port: 9335, extra: ["--window-size=1500,1150"] });
   const state = async () => JSON.parse(await c.evaluate(`JSON.stringify({ rack: BR.S.rack, level: BR.S.level, splash: !!BR.S.splash, note: document.getElementById("watch-note").textContent, state: document.getElementById("watch-state").textContent,
       video: BR.watch ? [BR.watch.video.videoWidth, BR.watch.video.videoHeight] : null, reads: BR.watch ? BR.watch.reads : -1, seenAgo: BR.watch ? Date.now() - BR.watch.seenAt : -1, tint: BR.S.tint, hidden: document.hidden })`));
   let failed = 0; const say = (ok, t) => { console.log((ok ? "ok   " : "FAIL ") + t); if (!ok) failed++; };
