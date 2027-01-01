@@ -6,7 +6,7 @@
 #   python tools\build_data.py --extract build\extract
 #   node tools\test_engine.js
 #   node tools\test_sim.js
-param([string]$Game = '')
+param([string]$Game = '', [switch]$SkipLink)      # -SkipLink leaves the companion program alone (it cannot be rebuilt while it runs)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (-not $Game) {
@@ -40,7 +40,7 @@ if ($LASTEXITCODE) { throw 'make_check_lists failed' }
 & "$managed\SimDump.exe" $managed $data $root; if ($LASTEXITCODE) { throw 'SimDump failed' }
 # The companion program for the page's Game tab, where its source is present (it is kept out of the public repository)
 $link = Join-Path $root 'tools\link\BabbleLink.cs'
-if (Test-Path $link) {
+if ((Test-Path $link) -and -not $SkipLink) {
   New-Item -ItemType Directory -Force (Join-Path $root 'build\link') | Out-Null
   & $csc /nologo /optimize+ /platform:x64 "/out:$root\build\link\BabbleLink.exe" $link
   if ($LASTEXITCODE) { throw 'Compile failed: BabbleLink' }
