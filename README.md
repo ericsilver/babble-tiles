@@ -6,7 +6,7 @@ Unofficial word finder, loadout planner and metaword finder for Towers of Babble
 
 The site follows the approach of [Mootzfeldt's Towers of Babble Word Finder](https://sittch.github.io/TowersOfBabbleWordFinder/) ([source](https://github.com/Mootzfeldt/TowersOfBabbleWordFinder), MIT): read the game's own files and run the game's own level code offline, so the words, stats and rules shown are the game's. That finder came first. Sources are listed under [Credits and sources](#credits-and-sources).
 
-- `docs/` is the site. `index.html` holds the three modes (Rack Finder, Loadout Planner and Metaword Finder), `rules.html` is the rules reference, `about.html` covers data sources, limits and privacy, `cheat.html` gives the developer's view of word finders, `feedback.html` says how to report a mistake, and `sponsors.html` lists sponsored words.
+- `docs/` is the site. `index.html` holds the three modes (Rack Finder, Loadout Planner and Metaword Finder); the section Screen widths below says how it lays itself out, `rules.html` is the rules reference, `about.html` covers data sources, limits and privacy, `cheat.html` gives the developer's view of word finders, `feedback.html` says how to report a mistake, and `sponsors.html` lists sponsored words.
 - `docs/engine.js` is the search, rule and quest code, and the solver behind Use Every Tile. `docs/app.js` is the interface.
 - `docs/semantic.js` works out the game's Semantic Bonus: which modifiers give a building up to +50% damage or harvest because their words fit. It ranks the game's word vectors the way the game's code does (`SemanticBuffs`). Its data is fetched when a building is first named: `docs/data/sem-mods.bin` (the 9,994 modifiers the game ranks, with their vectors), `sem-pairs.txt` (the game's named pairs) and 128 bytes of `sem-hosts.bin` for each building, asked for as a byte range of that 15 MB file.
 - `docs/reader.js` reads the rack and the level name from a shared game window or a screenshot, in the browser. `docs/reader-data.js` holds its letter shapes. Both load only when the reader is first used.
@@ -47,6 +47,17 @@ Then set `dataVersion` in `docs/config.js` to the new Steam build id (it is prin
 
 `extract.ps1` copies the game's managed DLLs to `build/managed`, compiles seven small C# programs with the compiler that ships with Windows (`ExtractLevels`, `CurseDump`, `RuleCheck`, `QuestDump`, `SimDump`, `ILDump` for reading a method's instructions: `ILDump.exe build\managed all build\il\all.txt` writes every method, and `RawIL` for types of the game's own `mscorlib`), and runs the game's own level, curse, word-rule, quest, draw, relic, upgrade, hint and mastery code offline. `SimDump` also writes `docs/data/sim.json` and `docs/data/mastery.txt`; it takes about six minutes, five of them on the mastery goals. The game folder is only read.
 
+## Screen widths
+
+The page gives way in this order as its window narrows.
+
+1. **Under 1,400 px** the row of sponsored words over the list is left out. A sponsored word's card gleams instead, and shows its sponsor's line while it is pointed at or has the keyboard. Its details carry the sponsor's link.
+2. **Under 1,289 px** three columns no longer fit beside both side panels, so in the Rack Finder and the Metaword Finder the level's panel folds into a line of tabs over the list: Level, Level rules, Quests. A tab opens its panel, which hangs over the left of the list; a second press, a press elsewhere or Escape folds it. The Level tab carries the level's name once one is set.
+3. **Where three columns still do not fit** (a list under 669 px wide, which is a window under about 960 px) tabs pick the one column in view: a tab for each kind, with its count. The tabs take the place of the Show chips, so no kind is switched off, and they stay at the top of the list while it scrolls. `app.js` measures the list and keeps the class `tabbed` on `body`, which the styles go by.
+4. **At 900 px and under** the page is laid out as the game lays out its own screen. The tiles are a bar fixed to the bottom edge, with their buttons in one row that slides sideways. Each row of a column's filters is a button that opens a list of boxes to tick, and the semantic-bonus box is one button. A word's details are a sheet that comes up from the bottom. The planner keeps its own layout.
+
+On a phone the on-screen keyboard is given room by the page (`interactive-widget=resizes-content`), and where a browser lays the page out behind the keyboard instead, the bar is lifted by the keyboard's height (`visualViewport`). The second case has not been tried on a device.
+
 ## What the tests check
 
 `node tools/test_engine.js` compares the engine with answers from the game's own functions:
@@ -62,7 +73,7 @@ Then set `dataVersion` in `docs/config.js` to the new Steam build id (it is prin
 
 `node tools/test_semantic.js` checks the Semantic Bonus look-up. It compares the site's shares with the game's own `SemanticBuffs.Fraction`, which `SimDump` runs offline for 408 buildings (`build/check/sem_fraction.tsv`, about 148,000 shares). Where the game is installed it also works the pairings of 405 buildings out a second way, straight from the game's `resources.assets` and in the game's single-precision arithmetic. Words tied on one of the game's lists can differ, since the game orders a tie in a way that cannot be followed from outside; the check requires the second answer to lie inside the range the site gives for the tie. Where a save file on the computer holds pairs the game itself recorded, each must come out as a pair. The fetch of a building's vectors is tried against stand-in servers that send byte ranges, send the whole file, and send a part that cannot be used.
 
-`node tools/test_ui.js` (with the local server running) drives the page in a throwaway headless Chrome (start screen, typing onto the rack, Remove These Letters and Reset the Rack, Use Every Tile, the no-words message, the Quests tab, Hint, mastery, a loaded save, a Void level's fixed draws, a level's quests, a pasted picture, the Metaword Finder, the filters in each column, a quest pressed to list only its words, the semantic-bonus box, a phone-width screen, the sponsor pages).
+`node tools/test_ui.js` (with the local server running) drives the page in a throwaway headless Chrome (start screen, typing onto the rack, Remove These Letters and Reset the Rack, Use Every Tile, the no-words message, the Quests tab, Hint, mastery, a loaded save, a Void level's fixed draws, a level's quests, a pasted picture, the Metaword Finder, the filters in each column, a quest pressed to list only its words, the semantic-bonus box, the order in which the page gives way as its window narrows, the layout of a phone-width screen, the sponsor pages).
 
 ## The screenshot reader
 

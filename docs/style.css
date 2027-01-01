@@ -93,6 +93,9 @@ body[data-terrain="Tundra"] { --map: #eef2f5; --map-line: rgba(80, 100, 120, .09
 .sidetabs .n { display: inline-block; min-width: 17px; background: var(--quest); color: #fff; border-radius: 9px; font-size: 10px; line-height: 15px; padding: 0 5px; margin-left: 4px; text-align: center; }
 .sidetabs .n:empty { display: none; }
 .box.side { margin-top: 0; border-top: 0; padding-top: 12px; }
+.st-level, .st-short { display: none; }      /* the Level tab is for the folded line (under 1,289 px); a narrow screen says Rules for Level rules */
+.sidetabs .n.dot:empty { display: inline-block; }
+.sidetabs .n.dot { min-width: 0; width: 8px; height: 8px; padding: 0; border-radius: 50%; background: var(--orange-2); vertical-align: 1px; }
 .defout .hint { margin: 2px 0 6px; }
 .defwords { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
 .defwords .chip small { font-weight: 400; letter-spacing: 0; text-transform: none; opacity: .8; }
@@ -234,7 +237,7 @@ body:not(.mode-loadout) #res, body:not(.mode-loadout) #line-stats, body.mode-loa
 .tools .line-main { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
 .status { margin: 10px 2px 6px; font-size: 13px; color: #39415a; }
 .status b { font-weight: 700; }
-.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; align-items: start; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: start; }
 .col h3 { margin: 0 0 6px; font: 900 15px/1 var(--heavy); letter-spacing: .02em; text-transform: uppercase; display: flex; align-items: baseline; gap: 8px; }
 .col h3 small { font: 600 12px var(--ui); color: var(--muted); letter-spacing: 0; text-transform: none; }
 .col h3 .by:not(:empty)::before { content: "\00b7  "; }
@@ -244,6 +247,8 @@ body:not(.mode-loadout) #res, body:not(.mode-loadout) #line-stats, body.mode-loa
 .colf-row > .chips { display: contents; }      /* the chips wrap in one run with the row's label and its More stats */
 .colf-row > .lab { margin-right: 2px; }
 .colf-row[hidden] { display: none; }
+.dd-btn { display: none; }      /* a narrow screen folds each row of filters behind a button */
+.dd-rows { display: contents; }
 .colf .lab { font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .colf .chips { gap: 4px; }
 .colf .chip { font-size: 10.5px; padding: 2px 6px; letter-spacing: .03em; }
@@ -452,10 +457,73 @@ body.mode-loadout .cls { background: #3a2f66; color: #d9ccff; }
 body.mode-rack .only-rack, body.mode-meta .only-rack, body.mode-loadout .only-loadout, body.mode-meta .only-meta { display: revert !important; }
 body.mode-rack .hud.only-rack, body.mode-meta .hud.only-rack, body.mode-loadout .hud.only-loadout { display: grid !important; }
 
-/* ---------- narrower screens ---------- */
+/* ---------- narrower screens ----------
+   The page gives way in this order as it narrows.
+   1. Under 1,400 px the row of sponsored words over the list is left out. A sponsored word's card gleams instead, and says
+      who sponsors it when it is pointed at.
+   2. Under 1,289 px three columns no longer fit beside both side panels, so in the Rack Finder and the Metaword Finder the
+      level's panel folds into a line of tabs over the list: Level, Level rules, Quests. Each opens its own panel.
+   3. Where three columns still do not fit (a list under 669 px, a window under about 960), tabs pick the column:
+      body.tabbed, further down.
+   4. At 900 px and under, the narrow screen: the tiles in a bar along the bottom edge and the details as a sheet. */
 @media (max-width: 1180px) {
   .stage { grid-template-columns: 250px minmax(0, 1fr) 290px; }
   .hud { grid-template-columns: 170px minmax(0, 1fr) 200px; }
+}
+.card .spon-ad { display: none; }
+@media (max-width: 1399px) {
+  .results .spon-row { display: none; }
+  /* The gleam: a band of gold light that crosses a sponsored card every five seconds. */
+  .card.sponsored { border-color: #d9bd6a; border-left-color: var(--kc); background-image: linear-gradient(90deg, rgba(255, 233, 160, .0) 55%, rgba(255, 226, 140, .38)); }
+  .card.sponsored::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(105deg, transparent 38%, rgba(255, 214, 92, .18) 44%, rgba(255, 206, 64, .62) 50%, rgba(255, 214, 92, .18) 56%, transparent 62%) no-repeat; background-size: 260% 100%; background-position: 100% 0; animation: gleam 5s ease-in-out infinite; }
+  .cards > :nth-child(3n+2) .card.sponsored::after, .cards > .card.sponsored:nth-child(3n+2)::after { animation-delay: -1.6s; }
+  .cards > :nth-child(3n) .card.sponsored::after, .cards > .card.sponsored:nth-child(3n)::after { animation-delay: -3.3s; }
+  body.mode-loadout .card.sponsored { border-color: #8a7433; border-left-color: var(--kc); background-image: linear-gradient(90deg, rgba(255, 214, 92, 0) 55%, rgba(255, 214, 92, .12)); }
+  body.mode-loadout .card.sponsored::after { opacity: .55; }
+  /* The sponsor's line, over the next card while this one is pointed at or has the keyboard. A press opens the details, which carry the link. */
+  .card.sponsored:focus-visible .spon-ad { display: block; }
+  @media (hover: hover) { .card.sponsored:hover .spon-ad { display: block; } }
+  .card .spon-ad { position: absolute; left: -1px; right: -1px; top: calc(100% + 1px); z-index: 12; background: #fffaf0; color: #3a3420; border: 1px solid #d9cdb4; border-left: 4px solid var(--fc, var(--orange)); border-radius: 0 0 3px 3px; padding: 6px 9px 7px; font-size: 12px; line-height: 1.35; font-weight: 400; letter-spacing: 0; text-transform: none; text-align: left; box-shadow: 0 7px 16px rgba(10, 16, 30, .28); }
+  .spon-ad b { font-weight: 800; color: #26324f; }
+  .spon-ad .spon-kind { margin-left: 4px; }
+  .spon-ad .spon-line, .spon-ad .spon-url { display: block; margin-top: 2px; color: #5b5646; }
+  .spon-ad .spon-url { font-weight: 700; color: #3f4f86; }
+}
+@keyframes gleam { 0%, 62% { background-position: 100% 0; } 92%, 100% { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .card.sponsored::after { display: none; } }      /* the gold edge stays; the moving band does not */
+@media (max-width: 1288px) {
+  /* Rack Finder and Metaword Finder: the list and the details, with the level's panel as a line of tabs over the list. */
+  body:not(.mode-loadout) .stage { grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto minmax(0, 1fr); }
+  body:not(.mode-loadout) .level { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; padding: 8px 14px 10px; border-right: 0; border-bottom: 1px solid #c9cdd6; }
+  body:not(.mode-loadout) .results { grid-column: 1; grid-row: 2; }
+  body:not(.mode-loadout) .detail { grid-column: 2; grid-row: 1 / span 2; }
+  body:not(.mode-loadout) .level > .sidetabs { display: flex !important; flex: none; order: -1; margin-top: 0; }
+  body:not(.mode-loadout) .level > .sidetabs button { flex: 1 1 0; min-width: 0; padding: 7px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body:not(.mode-loadout) .level > .sidetabs button::after { content: " \25BE"; font-size: 10px; }
+  body:not(.mode-loadout) .level.open > .sidetabs button[aria-selected="true"]::after { content: " \25B4"; }
+  /* A panel shows while its tab is open, and a second press folds it. The level's name and facts are the panel of the first tab. */
+  body:not(.mode-loadout) .level:not(.open) .box { display: none !important; }
+  body:not(.mode-loadout) .level:not(.open) > .sidetabs { border-bottom-color: #c4c9d6; }
+  body:not(.mode-loadout) .level:not(.open) > .sidetabs button[aria-selected="true"] { background: #f1f3f8; border-color: #c4c9d6; color: #4a5370; }
+  body:not(.mode-loadout) .lv-block { display: none; padding-top: 10px; }
+  body:not(.mode-loadout) .level.lv-open .lv-block { display: block; }
+  .lv-block:focus:not(:focus-visible) { outline: none; }
+  .st-level { display: flex; align-items: baseline; justify-content: center; gap: 5px; flex: 1.5 1 0 !important; min-width: 0; }
+  .st-level .st-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 900; }
+  .st-level .st-name:empty { display: none; }
+  .st-level.set .st-lab { display: none; }
+  .st-level.set:not([aria-selected="true"]) { color: var(--orange-2); background: #fff; }
+  .st-level .st-name::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--tc, transparent); margin-right: 5px; }
+  body:not(.mode-loadout) .level.lv-open > .sidetabs { border-bottom-color: var(--slate); }
+  body:not(.mode-loadout) .level.lv-open > .sidetabs .st-level[aria-selected="true"] { background: var(--slate); border-color: var(--slate); color: #fff; }
+  body:not(.mode-loadout) .level.lv-open > .sidetabs .st-level::after { content: " \25B4"; }
+}
+@media (max-width: 1180px) { body:not(.mode-loadout) .stage { grid-template-columns: minmax(0, 1fr) 290px; } }
+@media (min-width: 901px) and (max-width: 1288px) {
+  /* Beside the details the list keeps its height, so an open panel hangs under the line of tabs, over the left of the list.
+     A press anywhere else, or Escape, folds it (the script). */
+  body:not(.mode-loadout) .level { position: relative; z-index: 16; overflow: visible; }
+  body:not(.mode-loadout) .level.open > .box.side:not([hidden]), body:not(.mode-loadout) .level.lv-open > .lv-block { position: absolute; left: 14px; top: calc(100% - 10px); width: min(440px, calc(100% - 28px)); max-height: calc(100vh - 290px); overflow: auto; margin: 0; padding: 12px 14px 14px; background: #fff; border: 1.5px solid var(--slate); border-top: 0; border-radius: 0 0 5px 5px; box-shadow: 0 12px 28px rgba(10, 16, 30, .32); }
 }
 @media (max-width: 900px) {
   html, body { height: auto; }
@@ -467,11 +535,9 @@ body.mode-rack .hud.only-rack, body.mode-meta .hud.only-rack, body.mode-loadout 
   .tabs { margin-left: 0; flex: 1 1 auto; }
   .tabs button { flex: 1; padding: 6px 8px; }
   .links { margin-left: auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
-  /* The rack moves under the header and stays in view while the list scrolls. */
-  .hud { order: 1; position: sticky; top: 0; z-index: 15; grid-template-columns: 1fr; border-top: 0; border-bottom: 2px solid #b9b9b9; }
+  .hud { order: 1; grid-template-columns: 1fr; border-top: 0; border-bottom: 2px solid #b9b9b9; }
   .hud > div { border-left: 0; padding: 7px 10px; }
   .hud .counts, .hud .opts { display: none; }
-  body.mode-loadout .hud { position: static; }
   body.mode-loadout .hud .opts { display: block; padding-top: 0; }
   .stage { order: 2; display: block; }
   .fine { order: 3; padding: 8px 10px 14px; }
@@ -480,16 +546,14 @@ body.mode-rack .hud.only-rack, body.mode-meta .hud.only-rack, body.mode-loadout 
   .lv-toggle { display: inline-block !important; }
   /* With the rack on screen the two tabs fold and unfold their own panels, so the separate button is for the planner only. */
   body.mode-rack .lv-toggle, body.mode-meta .lv-toggle { display: none !important; }
-  .level:not(.open) .sidetabs { border-bottom-color: #c4c9d6; }
-  .level:not(.open) .sidetabs button[aria-selected="true"] { background: #f1f3f8; border-color: #c4c9d6; color: #4a5370; }
-  .sidetabs button::after { content: " \25BE"; font-size: 10px; }
-  .level.open .sidetabs button[aria-selected="true"]::after { content: " \25B4"; }
   .results { overflow: visible; padding: 10px 10px 30px; }
   .tools input[type="text"] { width: 62px; }
   .tools:not(.open) .line.extra { display: none; }
   .tools-toggle { display: inline-block !important; margin-left: 4px; }
   @media (max-width: 560px) { .tools .line.first { flex-wrap: wrap; justify-content: flex-end; align-items: center; } .tools .line-main { flex: 1 1 100%; } .qline { margin-left: 0; } }
   .tabs button { font-size: 11px; letter-spacing: .03em; white-space: nowrap; }
+  @media (max-width: 380px) { .tabs { gap: 4px; } .tabs button { font-size: 10.5px; letter-spacing: 0; padding: 6px 3px; } }
+  @media (max-width: 340px) { .tabs button { white-space: normal; line-height: 1.15; } .brand { flex-wrap: wrap; gap: 6px; } .brand-sub { flex: 1 1 100%; } }
   .detail { position: fixed; inset: auto 0 0 0; max-height: 78vh; z-index: 20; border: 0; padding: 0; transform: translateY(105%); transition: transform .18s ease; box-shadow: 0 -6px 24px rgba(0, 0, 0, .35); }
   .detail.open { transform: none; }
   .detail .dlg { border-radius: 10px 10px 0 0; }
@@ -498,14 +562,92 @@ body.mode-rack .hud.only-rack, body.mode-meta .hud.only-rack, body.mode-loadout 
   .rack-btns .sp { display: none; }
   .watchbar canvas { max-width: 50%; }
   .pill { padding: 3px 9px; }
-  .rack { grid-template-columns: repeat(10, minmax(0, 1fr)); --t: 30px; }
-  @supports (width: 1cqw) { .rack { --t: calc(100cqw / 11.3); } }
+  /* A phone held upright has ten tiles to a row, and fifteen smaller ones once there are twenty or more (the script sets .many). */
+  @media (max-width: 560px) {
+    .rack { grid-template-columns: repeat(10, minmax(0, 1fr)); --t: 30px; }
+    @supports (width: 1cqw) { .rack { --t: calc(100cqw / 11.3); } }
+    .rack.many { grid-template-columns: repeat(15, minmax(0, 1fr)); --t: 21px; }
+    @supports (width: 1cqw) { .rack.many { --t: calc(100cqw / 17); } }
+  }
   .cols { grid-template-columns: 1fr !important; }
   .lslot { width: calc(33.3% - 6px); min-width: 92px; }
   .doc { font-size: 15px; }
 }
 .lv-toggle { display: none; margin-top: 8px; }
 .tools-toggle { display: none; }
+
+/* ---------- where three columns do not fit side by side, tabs pick the column ---------- */
+/* The script keeps body.tabbed: the list is narrower than three columns, in the Rack Finder or the Metaword Finder. The tabs take
+   the place of the Show chips and of each column's heading, and stay at the top while the list scrolls. --rp is the list's side
+   padding; top is the list's top padding taken back, since a box sticks inside the padding of the pane that scrolls. */
+.ktabs { display: none; }
+body.tabbed #lab-show, body.tabbed #kinds { display: none; }
+body.tabbed .ktabs:not([hidden]) { display: flex; gap: 5px; position: sticky; top: -10px; z-index: 14; margin: 0 calc(-1 * var(--rp, 14px)) 6px; padding: 6px var(--rp, 14px); background: var(--map); }
+.ktabs.stuck { box-shadow: 0 5px 6px -5px rgba(20, 28, 48, .5); }
+.ktabs button { flex: 1 1 0; min-width: 0; display: grid; justify-items: center; gap: 3px; padding: 7px 3px 6px; border: 1.5px solid #c4c9d6; border-bottom: 3px solid var(--kc); border-radius: 4px; background: #fff; color: var(--kc2); font: 900 13px/1 var(--heavy); font-size: clamp(10.5px, 3.4vw, 13px); letter-spacing: .02em; text-transform: uppercase; overflow: hidden; }
+.ktabs .n { font: 700 12px/1 var(--ui); letter-spacing: 0; color: var(--muted); }
+@media (min-width: 560px) { .ktabs button { display: flex; justify-content: center; align-items: baseline; gap: 7px; padding: 8px 6px 7px; } }      /* room for the count beside the name */
+.ktabs button[aria-selected="true"] { background: var(--kc2); border-color: var(--kc2); color: #fff; }
+.ktabs button[aria-selected="true"] .n { color: #fff; }
+.ktabs button.none:not([aria-selected="true"]) { color: #7b849a; border-bottom-color: #c4c9d6; }
+.ktabs button.f .n::after { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #b3261e; margin-left: 5px; }      /* a filter of that column is on */
+.ktabs button.f[aria-selected="true"] .n::after { background: #fff; }
+body.tabbed #cols { grid-template-columns: 1fr; }
+body.tabbed .col h3 { margin: 0; }
+body.tabbed .col h3 .cname, body.tabbed .col h3 small:not(.by) { display: none; }
+body.tabbed .col h3 .by:not(:empty) { display: block; margin: 0 0 5px 2px; }
+body.tabbed .col h3 .by:not(:empty)::before { content: none; }
+body.tabbed .col h3 .by::first-letter { text-transform: uppercase; }
+
+/* ---------- a narrow screen: one column, laid out as the game lays out its own screen ---------- */
+@media (max-width: 900px) {
+  /* The tiles are a bar fixed to the bottom edge, where the game has its rack. --kb is the height of an on-screen keyboard
+     where the browser lays the page out behind it, and --rack-h the height of the bar; the script keeps both. */
+  .hud.only-rack { position: fixed; left: 0; right: 0; top: auto; bottom: var(--kb, 0px); z-index: 15; border-top: 2px solid #9a9a9a; border-bottom: 0; box-shadow: 0 -5px 14px rgba(10, 16, 30, .3); }
+  body.mode-rack, body.mode-meta { padding-bottom: var(--rack-h, 150px); }
+  .results { --rp: 10px; }
+  body.tabbed .ktabs:not([hidden]) { top: 0; }      /* the page itself scrolls here */
+  html { scroll-padding: 64px 0 calc(var(--rack-h, 150px) + 12px); }      /* a field brought into view stays clear of the tabs and of the bar */
+  .hud.only-rack > .rackcol { padding: 6px 10px 8px; }
+  .rack-top { margin-bottom: 4px; }
+  .patbar .hint { display: none; }      /* the box over the list says the same while no letter is placed */
+  /* A phone's browser zooms the whole page in on a field whose type is under 16 px, and stays zoomed. */
+  input:not(.lv-name):not(.pat-in):not([type="checkbox"]):not([type="file"]), select, textarea { font-size: 16px !important; }
+  /* Its buttons are one row that slides sideways. */
+  .rack-btns { flex-wrap: nowrap; overflow-x: auto; margin: 7px -10px 0; padding: 0 10px 1px; scrollbar-width: none; }
+  .rack-btns::-webkit-scrollbar { display: none; }
+  .rack-btns .pill { flex: none; white-space: nowrap; }
+
+  /* The line of tabs for the level, its rules and the quests (folded since 1,288 px): tighter here, and Rules for Level rules. */
+  body:not(.mode-loadout) .level { max-height: none; padding: 8px 10px 10px; }
+  .st-long { display: none; } .st-short { display: inline; }
+
+  /* With no quest picked, the Quests tab of that line is the way in, so the bar under it leaves its own quest line out. */
+  #line-quests.none { display: none; }
+  body:not(.mode-loadout) .line-main:has(> #line-quests.none) { display: none; }
+
+  /* The filters of a column are buttons in one line. A button opens its row as a list of boxes to tick, over the top of the list. */
+  .colf { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; position: relative; }
+  .dd-btn { display: inline-flex; align-items: baseline; gap: 6px; max-width: 100%; border: 1.5px solid #b9c0d0; border-radius: 4px; background: #fff; padding: 6px 9px 6px 10px; }
+  .dd-btn .dd-val { font-size: 12.5px; font-weight: 700; color: #2b3450; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dd-btn::after { content: "\25BE"; font-size: 11px; color: #5b6480; }
+  .dd-btn[aria-expanded="true"] { border-color: var(--slate); box-shadow: 0 0 0 2px rgba(74, 93, 140, .2); }
+  .dd-btn[aria-expanded="true"]::after { content: "\25B4"; }
+  .dd-btn.on { border-color: var(--slate); background: #eef2fb; }
+  .dd-btn.dd-sem .lab { color: #5a2fc0; }
+  .dd-btn[hidden] { display: none; }
+  .dd-val:empty { display: none; }
+  .dd-panel { display: none; order: 1; flex: 1 1 100%; }
+  .dd-panel.open { display: grid; }
+  .dd-panel.open:not(.dd-rows) { position: absolute; left: -1px; right: -1px; top: 100%; z-index: 13; margin-top: 3px; grid-template-columns: 1fr 1fr; gap: 0 8px; max-height: calc(100vh - var(--rack-h, 150px) - 150px); max-height: calc(100dvh - var(--rack-h, 150px) - 150px); overflow-y: auto; background: #fff; border: 1.5px solid var(--slate); border-radius: 4px; padding: 5px 6px; box-shadow: 0 8px 22px rgba(10, 16, 30, .3); }
+  .dd-panel:not(.dd-rows) > .lab, .dd-panel:not(.dd-rows) .more { display: none; }
+  .dd-panel.dd-rows.open { gap: 5px; }
+  .dd-rows .colf-row.sem > .lab { display: none; }      /* the button over it says the same */
+  .dd-panel:not(.dd-rows) .chip { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-radius: 3px; background: none; color: #2b3450; padding: 8px 4px; font-size: 12px; letter-spacing: .03em; text-align: left; }
+  .dd-panel:not(.dd-rows) .chip::before { content: ""; flex: none; width: 16px; height: 16px; border: 1.5px solid #8b94ab; border-radius: 3px; background: #fff; }
+  .dd-panel:not(.dd-rows) .chip[aria-pressed="true"] { background: #eef2fb; color: #1d2540; }
+  .dd-panel:not(.dd-rows) .chip[aria-pressed="true"]::before { border-color: var(--slate); background: var(--slate) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat; }
+}
 @media (prefers-reduced-motion: reduce) { .detail { transition: none; } .rack.focus .slot.next::after, .watch-state::before { animation: none; } }
 
 /* ---------- text pages (rules, about) ---------- */

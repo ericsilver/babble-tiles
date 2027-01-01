@@ -31,7 +31,33 @@
     colStats: { T: new Set(), H: new Set(), M: new Set() }, colMore: { T: false, H: false, M: false }, colSort: { T: "", H: "", M: "" },      // the stat chips of each column
     questOnly: "",                                   // one quest the list is limited to, while it is pressed
     sem: { text: "", hosts: [], only: true },        // Semantic bonus: the buildings named in the Modifiers column, and whether other modifiers are hidden
+    tab: "T",                                        // the column in view where three do not fit side by side
+    dd: "",                                          // the row of column filters that is open there, as "T-has"
   };
+  // A narrow screen is one column wide, and is laid out as the game lays out its own screen: the tiles in a bar along the
+  // bottom edge, and the level, its rules and the quests in one line of tabs at the top. The Rack Finder and the Metaword
+  // Finder show their three columns one at a time there: a tab picks the column and carries its count, no kind of word is
+  // switched off, and each row of a column's filters folds behind a button that opens it as a list of boxes to tick.
+  // The planner lists towers and harvesters in one list at every width, so it keeps its Tower and Harvester chips.
+  // Tabs pick the column wherever three columns do not fit side by side, which is wider than a narrow screen: a list under
+  // COLS_FIT wide, as it is on a small laptop between the level's panel and the details. The width is the pane's own, scroll
+  // bar included, so that a list growing long enough to scroll cannot flip the layout: three columns of 200, their two gaps,
+  // the pane's padding and room for a scroll bar.
+  const narrow = window.matchMedia("(max-width: 900px)"), small = window.matchMedia("(max-width: 560px)"), COLS_FIT = 3 * 200 + 2 * 12 + 2 * 14 + 17;
+  // Before the columns give way, the level's panel does: under 1,289 px wide it folds into a line of tabs over the list in the
+  // two finders (the styles do that), and a press on a tab opens or folds its panel.
+  const folded = window.matchMedia("(max-width: 1288px)");
+  let colsFit = true;
+  const tabbed = () => S.mode !== "loadout" && (narrow.matches || !colsFit);
+  /** Measure the list and keep body.tabbed, which the styles go by. True when it changed. */
+  function syncFit() {
+    const w = $("results").offsetWidth, was = document.body.classList.contains("tabbed");
+    if (w > 0) colsFit = w >= COLS_FIT;
+    document.body.classList.toggle("tabbed", tabbed());
+    return was !== tabbed();
+  }
+  /** The tab a link opens on when it names none: Modifiers when it names a building for the semantic bonus, Towers otherwise. */
+  const tabDefault = () => (S.sem.hosts.length && S.sem.only ? "M" : "T");
   /** The chosen quests as engine keys, most wanted first ("letter:x" for a use-this-letter quest). */
   const questKeys = () => S.quests.slice();
   const isLetterQuest = (k) => /^letter:[a-z]$/.test(k), isWordQuest = (k) => /^word:[a-z]{3,15}$/.test(k);
@@ -80,7 +106,7 @@
   /** How many filters are on, for the Reset filters button. The planner and the two finders keep their stat filters apart. */
   function filterCount() {
     const loadout = S.mode === "loadout";
-    let n = (loadout ? !(S.kinds.T && S.kinds.H) : !(S.kinds.T && S.kinds.H && S.kinds.M)) ? 1 : 0;
+    let n = (loadout ? !(S.kinds.T && S.kinds.H) : !tabbed() && !(S.kinds.T && S.kinds.H && S.kinds.M)) ? 1 : 0;
     n += Object.values(S.res).filter(Boolean).length + (S.starts ? 1 : 0) + (S.ends ? 1 : 0) + (S.contains ? 1 : 0);
     n += (S.minLen > 3 ? 1 : 0) + (S.maxLen > 0 && S.maxLen < 15 ? 1 : 0) + (S.adjacent ? 1 : 0);
     if (loadout) n += S.stats.size + (S.tiers.some((x) => !x) ? 1 : 0);
@@ -101,7 +127,7 @@
   }
   function runSearch() {
     const rules = rulesNow(), loadout = S.mode === "loadout";
-    let kinds = (S.kinds.T ? "T" : "") + (S.kinds.H ? "H" : "") + (!loadout && S.kinds.M ? "QA" : "");
+    let kinds = tabbed() ? "" : (S.kinds.T ? "T" : "") + (S.kinds.H ? "H" : "") + (!loadout && S.kinds.M ? "QA" : "");
     if (!kinds) kinds = loadout ? "TH" : "THQA";
     const q = {
       kinds, res: Object.keys(S.res).filter((c) => S.res[c]).join(""),
@@ -182,6 +208,7 @@
     return `<div class="empty"><h2>Spell a word with your buildings</h2>
       <p>Three or more buildings in a row make a <b>metaword</b> when their first letters spell a word, read left to right or top to bottom. Every building in the row then gains half of that word's bonuses.</p>
       <p>Type the first letter of each building you have placed, in order, with <b>?</b> or <b>_</b> for each empty space between them. <b>B_TH</b> finds BATH and BOTH, and longer rows such as BATHS and SABBATH that need more buildings at either end. <b>???</b> is three empty spaces: every word a row there could spell.</p>
+      ${S.questOnly ? `<p>Only the words for the quest <b>${esc(questLabel(S.questOnly).toUpperCase())}</b> will be listed.</p>` : ""}
       <div class="try"><span class="lab" style="align-self:center;font-size:11px;font-weight:700;color:#68718a">TRY</span>
       ${["???", "b_th", "t_w_r", "qu", "f__st"].map((x) => `<button type="button" class="chip" data-pat="${x}">${x.toUpperCase()}</button>`).join("")}</div></div>`;
   }
@@ -272,9 +299,9 @@
       : `${r.length} · ${r.points} pts${rackSize && r.length === rackSize ? ' <span class="all">ALL TILES</span>' : ""}`;
     const sp = SP && SP.of(r.word);
     const star = S.save && S.save.mastery[r.word] === 7 ? ' <span class="star" title="Mastered">★</span>' : "", own = loadout && S.save && S.save.unlocked.has(r.word) ? ' <span class="own" title="In your collection">owned</span>' : "";
-    const card = `<button type="button" class="card ${KIND_CLASS(r)}" data-i="${i}"${i === S.sel ? ' aria-current="true"' : ""}>` +
+    const card = `<button type="button" class="card ${KIND_CLASS(r)}${sp ? " sponsored" : ""}" data-i="${i}"${i === S.sel ? ' aria-current="true"' : ""}${sp && sp.color ? ` style="--fc:${sp.color}"` : ""}>` +
       `${blkHtml(r)}<span class="w">${fit ? metaWordHtml(r.word, fit) : r.word}${star}${own}</span>${sp ? SP.flag(sp) : ""}<span class="meta">${meta2}</span>` +
-      `<span class="st">${statBits(r, rules)}</span></button>`;
+      `<span class="st">${statBits(r, rules)}</span>${sp ? sponsorAdHtml(sp) : ""}</button>`;
     if (loadout || fit) return card;
     return `<div class="cardw">${card}<button type="button" class="rm" data-rm="${i}" title="Take the letters of ${r.word.toUpperCase()} off the rack, as if you had played it">Remove these letters</button></div>`;
   }
@@ -284,7 +311,8 @@
     if (!db) return;
     const loadout = S.mode === "loadout", rules = rulesNow();
     const out = $("out"), status = $("status"), cols = $("cols");
-    renderPlan(); paintReset();
+    renderPlan(); paintReset(); paintLevelTab(); paintDd();
+    $("ktabs").hidden = true;
     const metaMode = S.mode === "meta";
     if (metaMode && !metaPattern().len) {
       last = { ids: new Int32Array(0), blocked: 0 };
@@ -334,9 +362,13 @@
     orderColumns(groups, best);
     paintSem(groups.M, best);
     const anyKind = S.kinds.T || S.kinds.H || S.kinds.M;      // with every kind switched off the search lists them all, as before
-    const live = [..."THM"].filter((k) => (S.kinds[k] || !anyKind) && (groups[k].length || colKept(k)));
+    const has = (k) => groups[k].length > 0 || colKept(k);
+    // Side by side, a column shows while its kind is on and it has words, or a filter of its own to undo. Behind tabs, the column
+    // of the chosen tab shows whenever any column would, empty or not, so that a tab never leads nowhere.
+    const live = tabbed() ? ([..."THM"].some(has) ? [S.tab] : []) : [..."THM"].filter((k) => (S.kinds[k] || !anyKind) && has(k));
     out.innerHTML = ids.length ? sponsorRow(ids) : metaMode ? metaNoneHtml() : noWordsHtml();
     cols.hidden = !live.length;
+    paintTabs(groups, live.length > 0);
     for (const k of "THM") {
       const g = groups[k], on = live.includes(k), none = $("cz-" + k);
       $("col-" + k).hidden = !on;
@@ -352,6 +384,78 @@
       if (!g.length) none.innerHTML = colFiltered(k) ? `No ${COL_MANY[k]} pass the filters of this column. <button type="button" class="more" data-colclear="${k}">Clear them</button>` : `No ${COL_MANY[k]} to list.`;
     }
   }
+  /** The tabs, where three columns do not fit: one for each column, with its count and a mark while the column has a filter of
+      its own on. A column is a tab's panel only while the tabs are in use; side by side it is named by its own heading. */
+  function paintTabs(groups, on) {
+    const tabs = tabbed();
+    $("ktabs").hidden = !(tabs && on);
+    for (const k of "THM") {
+      const t = $("kt-" + k), n = groups[k].length, col = $("col-" + k), filtered = colFiltered(k);
+      $("kn-" + k).textContent = n.toLocaleString("en-US");
+      t.setAttribute("aria-selected", S.tab === k ? "true" : "false");
+      t.classList.toggle("none", !n); t.classList.toggle("f", filtered);
+      t.title = filtered ? `A filter of the ${COL_MANY[k]} is on` : "";
+      if (tabs) { col.setAttribute("role", "tabpanel"); col.setAttribute("aria-labelledby", "kt-" + k); }
+      else { col.removeAttribute("role"); col.setAttribute("aria-labelledby", "ch-" + k); }
+    }
+  }
+  /** Another column, where tabs pick it. A list the player has scrolled into is put back at its top edge, under the tabs. */
+  function setTab(k) {
+    if (!"THM".includes(k) || k === S.tab) return;
+    const cols = $("cols"), strip = $("ktabs"), gap = () => cols.getBoundingClientRect().top - strip.getBoundingClientRect().bottom;
+    const rest = tabbed() && !cols.hidden && !strip.hidden ? parseFloat(getComputedStyle(strip).marginBottom) || 0 : -1;
+    const deep = rest >= 0 && gap() < rest - 1;      // the top of the list has gone under the tabs
+    const at = document.activeElement;
+    if (at && at !== document.body && cols.contains(at)) at.blur();      // a field in the column being put away lets go, and a phone's keyboard with it
+    S.tab = k; if (S.dd !== "M-sem") S.dd = "";
+    paintDd(); update();
+    if (deep && !cols.hidden) (narrow.matches ? window : $("results")).scrollBy(0, gap() - rest);
+    tabsStuck();
+  }
+  /** The height of the rack's bar, which a narrow screen fixes to its bottom edge: the page ends that much higher. */
+  function syncHud() {
+    const hud = document.querySelector(".hud.only-rack");
+    if (hud) document.documentElement.style.setProperty("--rack-h", hud.offsetHeight + "px");
+  }
+  /** Where a browser lays the page out behind its on-screen keyboard, the rack's bar is lifted by the keyboard's height, so
+      that the tiles stay in sight while they are typed. Where the page shrinks to make room instead, the lift is nothing. */
+  function syncKeyboard() {
+    const vv = window.visualViewport;
+    const lift = vv && Math.abs(vv.scale - 1) < 0.01 ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    document.documentElement.style.setProperty("--kb", lift + "px");
+  }
+  /** The tabs cast a shadow on the list while it scrolls under them. */
+  function tabsStuck() {
+    const strip = $("ktabs");
+    if (strip.hidden || !tabbed()) { strip.classList.remove("stuck"); return; }
+    const top = narrow.matches ? 0 : $("results").getBoundingClientRect().top;
+    strip.classList.toggle("stuck", strip.getBoundingClientRect().top <= top + 0.5 && $("cols").getBoundingClientRect().top < strip.getBoundingClientRect().bottom);
+  }
+  /** Which row of column filters is open on a narrow screen. One at a time; another tab closes it. */
+  function paintDd() {
+    for (const b of document.querySelectorAll(".dd-btn")) {
+      const on = S.dd === b.dataset.dd;
+      b.setAttribute("aria-expanded", on ? "true" : "false");
+      $("dd-" + b.dataset.dd).classList.toggle("open", on);
+    }
+    // A list that hangs over the cards can be longer than a column of two or three words. The column is kept as tall as the
+    // list, so that the page can scroll all of it clear of the rack's bar.
+    for (const k of "THM") {
+      const col = $("col-" + k), open = narrow.matches ? col.querySelector(".dd-panel.open:not(.dd-rows)") : null;
+      col.style.minHeight = open && open.offsetParent ? Math.ceil(open.getBoundingClientRect().bottom - col.getBoundingClientRect().top + 10) + "px" : "";
+    }
+  }
+  function setDd(k) {
+    S.dd = k || ""; paintDd();
+    // A list that would open under the rack's bar: the page moves up to make room, as far as the tabs allow.
+    const panel = S.dd && narrow.matches ? $("dd-" + S.dd) : null, bar = document.querySelector(".hud.only-rack");
+    if (!panel || !bar) return;
+    const over = panel.getBoundingClientRect().bottom - (bar.getBoundingClientRect().top - 8);
+    const can = panel.closest(".colf").getBoundingClientRect().top - ($("ktabs").offsetHeight + 6);      // the tabs stay at the top edge
+    if (over > 0 && can > 0) window.scrollBy({ top: Math.min(over, can), behavior: "smooth" });
+  }
+  /** What a filter button says is chosen: nothing, the one, or the first and how many more. */
+  const ddText = (labels, none) => (!labels.length ? none : labels.length === 1 ? labels[0] : `${labels[0]} +${labels.length - 1}`);
   /** The order inside each column. While the list is in its plain order by strength, a stat chip pressed in a column puts
       that column in the stat's order. Buildings named for the semantic bonus put the modifiers that fit them first and keep
       the list's own order among them (strength, quests moved, or fewest to build), unless the player chose another Sort. */
@@ -623,8 +727,9 @@
   function semBadge(x) { return `<span class="semb" title="${esc(semTip(x, x.host))}">${semPct(x)} ${db.kind[db.index.get(x.host)] === 1 ? "HARVEST" : "DMG"} · ${esc(x.host.toUpperCase())}</span>`; }
   /** The Modifiers column's own row for the bonus: what was typed, and what came of it. */
   function paintSem(mods, best) {
-    const inp = $("sem-in"), only = $("sem-only"), note = $("sem-note");
-    if (!SEM) { inp.closest(".colf-row").hidden = true; note.hidden = true; return; }
+    const inp = $("sem-in"), only = $("sem-only"), note = $("sem-note"), ddb = document.querySelector('[data-dd="M-sem"]');
+    if (!SEM) { inp.closest(".colf-row").hidden = true; note.hidden = true; ddb.hidden = true; return; }
+    $("dv-M-sem").textContent = ddText(S.sem.hosts.map((w) => w.toUpperCase()), ""); ddb.classList.toggle("on", S.sem.hosts.length > 0);
     if (document.activeElement !== inp) inp.value = S.sem.text;
     only.hidden = !S.sem.hosts.length; only.setAttribute("aria-pressed", S.sem.only ? "true" : "false");
     const typed = S.sem.text.toLowerCase().split(/[^a-z]+/).filter(Boolean), odd = typed.find((w) => !S.sem.hosts.includes(w));
@@ -696,6 +801,15 @@
       `${hit.length > show.length ? `<span>and ${hit.length - show.length} more</span>` : ""}</p>`;
   }
 
+  /** The sponsor's line on a sponsored word's card. Under 1,400 px wide, where the row of sponsored words over the list is
+      left out, the card gleams and shows this while it is pointed at; the details carry the sponsor's link. */
+  function sponsorAdHtml(sp) {
+    const who = [sp, ...sp.also].map((x) => x.name || "a player who gave no name").join(", ");
+    let site = "";
+    try { site = sp.url ? new URL(sp.url).hostname.replace(/^www\./, "") : ""; } catch (e) { site = ""; }
+    return `<span class="spon-ad"><b>Sponsored by ${esc(who)}</b>${sp.kind ? ` <span class="spon-kind">${esc(sp.kind)}</span>` : ""}` +
+      `${sp.line ? ` <span class="spon-line">${esc(sp.line)}</span>` : ""}${site ? ` <span class="spon-url">${esc(site)}</span>` : ""}</span>`;
+  }
   /** A sponsored word names its sponsor under the heading. Any other word offers the flag, when sponsoring is open. */
   function sponsorHtml(r, where) {
     const sp = SP && SP.of(r.word);
@@ -903,6 +1017,32 @@
     note.textContent = "";
   }
 
+  /** The line of tabs over the level's panels. Where the level's panel is folded, its first tab is the level: the word Level until one is
+      set, then the level's name with the colour of its difficulty. The Rules tab carries a mark while a word rule is in force. */
+  function paintLevelTab() {
+    const t = $("st-level"), i = S.level ? db.index.get(S.level) : undefined, set = i !== undefined && !!db.isLevel[i];
+    t.classList.toggle("set", set);
+    $("st-lvname").textContent = set ? S.level.toUpperCase() : "";
+    if (set) t.style.setProperty("--tc", `var(${TIER_COLOR[db.tier[i]]})`); else t.style.removeProperty("--tc");
+    t.title = set ? `The level you are playing: ${S.level.toUpperCase()}` : "The level you are playing";
+    if (set) t.setAttribute("aria-label", `Level: ${S.level.toUpperCase()}`); else t.removeAttribute("aria-label");
+    const r = rulesNow(), on = !!(E.hasWordRules(r) || r.uniqueTowerFirst || r.uniqueTowerLen || r.uniqueModLen);
+    $("st-rn").className = on ? "n dot" : "n"; $("st-rn").title = on ? "A word rule is in force" : "";
+  }
+  /** Where the level's panel is folded, the level's name and facts are the panel of that first tab. One panel of the line is open at a time. */
+  function foldLevel(open) {
+    const lv = $("level");
+    lv.classList.toggle("lv-open", !!open);
+    if (open) { lv.classList.remove("open"); $("lv-toggle").setAttribute("aria-expanded", "false"); }
+    $("st-level").setAttribute("aria-selected", open ? "true" : "false");
+    // The panel stands before its tab in the page, so the keyboard is put inside it: in the name field while no level is set,
+    // on the panel itself otherwise (a phone shows no keyboard for that).
+    if (open) { if (!S.level) $("lv-name").focus(); else $("lv-block").focus({ preventScroll: true }); }
+  }
+  /** Between the narrow screen and the full one, an open panel of that line hangs over the list: is one open there now? */
+  const hangs = () => folded.matches && !narrow.matches && S.mode !== "loadout" && ($("level").classList.contains("open") || $("level").classList.contains("lv-open"));
+  /** Fold whichever panel of the line is open. */
+  function foldLine() { $("level").classList.remove("open"); $("lv-toggle").setAttribute("aria-expanded", "false"); foldLevel(false); }
   function suggest() {
     const box = $("lv-sugg"), p = E.cleanWord($("lv-name").value);
     if (!db || p.length < 2 || p === S.level) { box.hidden = true; return; }
@@ -942,7 +1082,10 @@
   }
   function renderRack() {
     const rack = $("rack"), input = $("rack-in");
-    const n = S.rack.length, rows = Math.max(1, Math.ceil((n + (n < RACK_MAX ? 1 : 0)) / RACK_COLS)), total = Math.min(RACK_MAX, rows * RACK_COLS);
+    const n = S.rack.length, many = small.matches && n >= 20, cols = small.matches && !many ? 10 : RACK_COLS;      // a phone held upright: 10 to a row, 15 from 20 tiles up
+    // Side by side with its buttons the rack always ends in an empty slot for the next letter. In the bar of a narrow screen a row of nothing but empty slots is left out.
+    const rows = Math.max(1, Math.ceil((n + (n < RACK_MAX && !narrow.matches ? 1 : 0)) / cols)), total = Math.min(RACK_MAX, rows * cols);
+    rack.classList.toggle("many", many);
     let h = "";
     for (let k = 0; k < total; k++) {
       if (k < n) {
@@ -1048,13 +1191,17 @@
     // The planner lists both kinds of building together, so its resource and stat chips are in the bar. The two finders keep them in the columns.
     const res = chip("Wood", "r-w", 'data-res="w"', S.res.w) + chip("Ore", "r-o", 'data-res="o"', S.res.o) + chip("Crystal", "r-c", 'data-res="c"', S.res.c);
     $("res").innerHTML = loadout ? res : ""; $("res-H").innerHTML = loadout ? "" : res;
+    const gathers = [["w", "Wood"], ["o", "Ore"], ["c", "Crystal"]].filter((x) => S.res[x[0]]).map((x) => x[1]);
+    $("dv-H-res").textContent = ddText(gathers, "any"); document.querySelector('[data-dd="H-res"]').classList.toggle("on", gathers.length > 0);
     const keys = S.allStats ? E.STAT_KEYS : E.STAT_KEYS.filter((k) => FIRST_STATS.includes(k) || S.stats.has(k));
     $("stats").innerHTML = loadout ? keys.map((k) => chip(E.STAT_LABEL[k], "", `data-stat="${k}"`, S.stats.has(k))).join("") : "";
     $("stats-more").textContent = S.allStats ? "Fewer stats" : "More stats";
     $("stats-more").setAttribute("aria-expanded", S.allStats);
     for (const c of "THM") {
-      const all = colStatKeys(c), first = COL_FIRST[c], shown = !first || S.colMore[c] ? all : all.filter((k) => first.includes(k) || S.colStats[c].has(k));
+      const all = colStatKeys(c), first = COL_FIRST[c], shown = !first || S.colMore[c] || narrow.matches ? all : all.filter((k) => first.includes(k) || S.colStats[c].has(k));
       $("cs-" + c).innerHTML = loadout ? "" : shown.map((k) => chip(COL_LABEL[c][k] || E.STAT_LABEL[k], "", `data-stat="${k}" data-col="${c}"`, S.colStats[c].has(k))).join("");
+      const picked = all.filter((k) => S.colStats[c].has(k)).map((k) => COL_LABEL[c][k] || E.STAT_LABEL[k]), key = c + (c === "M" ? "-adds" : "-has");
+      $("dv-" + key).textContent = ddText(picked, "any"); document.querySelector(`[data-dd="${key}"]`).classList.toggle("on", picked.length > 0);
       const more = document.querySelector(`[data-morestats="${c}"]`);
       more.hidden = !first || all.length <= first.length;
       more.textContent = S.colMore[c] ? "Fewer stats" : "More stats"; more.setAttribute("aria-expanded", S.colMore[c]);
@@ -1148,6 +1295,7 @@
     $("qchips").innerHTML = shown.length ? shown.map((k) => `<span class="qchip"><button type="button" class="qc-l" data-qonly="${esc(k)}" aria-pressed="${S.questOnly === k}" title="${esc(questTip(k))} Press to list only the words for this quest.">${esc(questLabel(k))}</button>` +
       `<button type="button" class="qc-x" data-qrm="${esc(k)}" aria-label="Remove the quest ${esc(questLabel(k))}" title="Remove this quest">&#10005;</button></span>`).join("") : `<span class="qnone">none picked</span>`;
     $("st-qn").textContent = n ? String(n) : "";
+    $("line-quests").classList.toggle("none", !shown.length);
     $("q-add").innerHTML = QUEST_GROUPS.map(([name, keys]) => `<div class="qgrp"><span class="lab">${name}</span>${keys.map((k) =>
       `<button type="button" class="chip q" data-quest="${k}" aria-pressed="${S.quests.includes(k) ? "true" : "false"}" title="${esc(questTip(k))}">${esc(questLabel(k))}</button>`).join("")}</div>`).join("");
     for (const b of $("q-mode").children) b.setAttribute("aria-pressed", (b.dataset.v === "all") === S.questAll ? "true" : "false");
@@ -1170,7 +1318,7 @@
   }
   /** Bring the Quests tab into view (on a narrow screen it is folded away). */
   function openQuests() {
-    setSide("quests");
+    setSide("quests"); foldLevel(false);
     $("level").classList.add("open"); $("lv-toggle").setAttribute("aria-expanded", "true");
     $("side-quests").scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
@@ -1208,9 +1356,10 @@
     else { S.metaOpen = false; if (S.sort === "adds") S.sort = S.quests.length ? "quests" : "budget"; }
     document.body.classList.remove("mode-rack", "mode-loadout", "mode-meta");
     document.body.classList.add("mode-" + S.mode);
+    syncFit();
+    if ($("level").classList.contains("open")) foldLevel(false);      // the planner's Restrictions button and the finders' line share the panels: one open at a time
     for (const t of document.querySelectorAll(".tabs button")) t.setAttribute("aria-selected", t.dataset.mode === S.mode);
     if (S.mode !== "rack") hideSplash();
-    if (S.mode === "meta" && !S.pat) { S.patShown = "???"; S.pat = E.patternOf(S.patShown).text; }      // a blank Metaword Finder starts from three empty spaces
     $("pat").value = patText(); $("pat-before").checked = S.patBefore; $("pat-after").checked = S.patAfter; $("pat-mirror").checked = S.patMirror; $("pat-can").checked = S.patCan;
     paintRoom();
     renderSort(); renderChips(); renderLevel(); update();
@@ -1253,7 +1402,7 @@
       if (S.mode === "loadout") p.set("m", "l");
       if (S.mode === "meta") {
         p.set("m", "p");
-        if (S.pat && S.patShown !== "???") p.set("p", (S.patShown || S.pat).toLowerCase());      // three empty spaces is what a bare link opens with
+        if (S.pat) p.set("p", (S.patShown || S.pat).toLowerCase());
         if (!S.patBefore) p.set("pb", "0"); else if (S.patMaxB > 0) p.set("pb", String(S.patMaxB));
         if (!S.patAfter) p.set("pa", "0"); else if (S.patMaxA > 0) p.set("pa", String(S.patMaxA));
         if (S.patMirror) p.set("pm", "1");
@@ -1269,6 +1418,7 @@
       if (S.adjacent) p.set("dd", "1");
       if (S.questOnly) p.set("qo", S.questOnly);
       if (S.sem.hosts.length) { p.set("sb", S.sem.hosts.join(".")); if (!S.sem.only) p.set("so", "0"); }
+      if (tabbed() && S.tab !== tabDefault()) p.set("kt", S.tab);      // the column in view where tabs pick it
       const h = p.toString();
       history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
     }, 250);
@@ -1291,7 +1441,8 @@
     S.questOnly = E.QUEST_KEYS.includes(qo) || isLetterQuest(qo) || isWordQuest(qo) ? qo : "";
     if (S.quests.length || S.questOnly) S.sort = "quests";
     S.sem.text = (p.get("sb") || "").split(".").map(E.cleanWord).filter(Boolean).slice(0, 8).join(" ").toUpperCase(); S.sem.only = p.get("so") !== "0";
-    semParse();
+    S.tabGiven = /^[THM]$/.test(p.get("kt") || "") ? p.get("kt") : "";
+    semLinked();
     S.want = E.cleanWord(p.get("w"));                        // w=word opens that word's details (links from the sponsors page)
   }
 
@@ -1318,12 +1469,21 @@
     if (!typing) el.focus();
     update();
   }
+  /** The buildings a link names for the semantic bonus, and what follows from them where tabs or folded boxes are in use: the
+      tab in view (unless the link names one) and the bonus box open. Run again once the word list is in, which is what tells
+      a building from any other word. */
+  function semLinked() {
+    semParse();
+    S.tab = S.tabGiven || tabDefault();
+    S.dd = S.sem.hosts.length ? "M-sem" : "";
+  }
   /** A link opened in a tab that already shows the page changes only the hash. */
   function applyHash() {
     if (!db) return;
     S.mode = "rack"; S.rack = ""; S.rackBase = null; S.level = ""; S.loadout = []; S.tiers = [1, 1, 1, 1, 1, 1, 1, 1];
     if (S.sort === "quests") S.sort = "budget";
     loadHash(); sem.error = "";
+    $("sem-in").value = S.sem.text;      // the link's buildings, also while the field is being typed in
     if (location.hash.slice(1)) hideSplash();      // a link that carries something opens on it, not on the start screen
     $("sort").value = S.sort;
     S.loadout = S.loadout.filter((w) => db.index.has(w) && db.isLevel[db.index.get(w)]);
@@ -1528,6 +1688,32 @@
   }
   function wire() {
     document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { setMode(b.dataset.mode); if (S.mode === "meta") $("pat").focus(); } });
+    // The column tabs: the arrow keys move along them, and the list is drawn again when the screen or the list crosses a width.
+    $("ktabs").addEventListener("keydown", (e) => {
+      const on = e.target.closest("[data-ktab]"), at = "THM".indexOf(on ? on.dataset.ktab : S.tab);
+      const to = e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? 2 : -1;
+      if (to < 0 || to > 2 || to === at) return;
+      e.preventDefault(); setTab("THM"[to]); $("kt-" + "THM"[to]).focus();
+    });
+    const crossed = () => { syncFit(); renderRack(); if (db) { renderChips(); update(); } };
+    if (narrow.addEventListener) { narrow.addEventListener("change", crossed); small.addEventListener("change", renderRack); } else { narrow.addListener(crossed); small.addListener(renderRack); }
+    if (window.ResizeObserver) new ResizeObserver(() => { if (syncFit()) crossed(); }).observe($("results")); else window.addEventListener("resize", () => { if (syncFit()) crossed(); });
+    syncFit();
+    $("results").addEventListener("scroll", tabsStuck, { passive: true });
+    if (window.ResizeObserver) new ResizeObserver(syncHud).observe(document.querySelector(".hud.only-rack")); else window.addEventListener("resize", syncHud);
+    syncHud();
+    window.addEventListener("scroll", tabsStuck, { passive: true });
+    if (window.visualViewport) { window.visualViewport.addEventListener("resize", syncKeyboard); window.visualViewport.addEventListener("scroll", syncKeyboard); }
+    // A list of boxes closes on a press anywhere else, and on Escape. The bonus box stays until its own button is pressed.
+    document.addEventListener("click", (e) => { if (S.dd && S.dd !== "M-sem" && !e.target.closest(".dd-btn, .dd-panel")) setDd(""); }, true);
+    // A panel that hangs over the list folds on a press that starts outside it. A drag that starts inside, as when text in one
+    // of its fields is selected, may end anywhere.
+    document.addEventListener("pointerdown", (e) => { if (hangs() && !e.target.closest("#level")) foldLine(); }, true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      if (S.dd && S.dd !== "M-sem") { const b = document.querySelector(`[data-dd="${S.dd}"]`); setDd(""); if (b) b.focus(); }
+      else if (hangs() && e.target.closest && e.target.closest("#level")) { const t = $("level").classList.contains("lv-open") ? $("st-level") : $("st-" + S.side); foldLine(); t.focus(); }
+    });
     // rack: the tiles are the text field. A field kept out of sight holds the letters so that phones show a keyboard.
     const rin = $("rack-in");
     rin.addEventListener("input", () => setRack(rin.value));
@@ -1546,7 +1732,11 @@
     $("b-alpha").addEventListener("click", () => setRack([...S.rack].sort().join(""), { keepBase: true }));
     $("b-empty").addEventListener("click", () => setRack("", { focus: true }));
     $("b-reset").addEventListener("click", () => { if (S.rackBase !== null) setRack(S.rackBase); });
-    $("b-cover").addEventListener("click", () => { S.plan = S.plan ? null : { kinds: "" }; render(); if (S.plan) $("results").scrollTo({ top: 0, behavior: "smooth" }); });
+    $("b-cover").addEventListener("click", () => {
+      S.plan = S.plan ? null : { kinds: "" }; render();
+      // The answer is drawn over the list. A narrow screen scrolls as one page, so the page goes to it.
+      if (S.plan) { if (narrow.matches) $("plan").scrollIntoView({ block: "start", behavior: "smooth" }); else $("results").scrollTo({ top: 0, behavior: "smooth" }); }
+    });
     $("b-hint").addEventListener("click", openHint);
     document.addEventListener("keydown", (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1599,7 +1789,13 @@
     $("results").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
-      if (b.dataset.kind) { S.kinds[b.dataset.kind] = !S.kinds[b.dataset.kind]; renderChips(); update(); }
+      if (b.dataset.ktab) setTab(b.dataset.ktab);
+      else if (b.dataset.dd) {
+        if (S.dd === "M-sem" && document.activeElement === $("sem-in")) $("sem-in").blur();      // the field lets go before its box is put away
+        setDd(S.dd === b.dataset.dd ? "" : b.dataset.dd);
+        if (S.dd === "M-sem" && !S.sem.text) $("sem-in").focus();
+      }
+      else if (b.dataset.kind) { S.kinds[b.dataset.kind] = !S.kinds[b.dataset.kind]; renderChips(); update(); }
       else if (b.dataset.res) { S.res[b.dataset.res] = !S.res[b.dataset.res]; renderChips(); update(); }
       else if (b.dataset.stat && b.dataset.col) {
         // A stat chip in a column: that kind of word must have the stat, and the column goes into the stat's order.
@@ -1644,12 +1840,14 @@
       else if (b.dataset.i) { S.sel = +b.dataset.i; for (const c of document.querySelectorAll('.card[aria-current="true"]')) c.removeAttribute("aria-current"); if (b.classList.contains("card")) b.setAttribute("aria-current", "true"); renderDetail(); }
     });
     // quests tab
-    // On a narrow screen the panels under these tabs are folded away, so a tab opens its panel and a second press folds it again.
+    // Where the level's panel is folded into this line of tabs, a tab opens its panel and a second press folds it again.
     document.querySelector(".sidetabs").addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
-      const lv = $("level"), fold = window.matchMedia("(max-width: 900px)").matches, same = lv.classList.contains("open") && S.side === b.dataset.side;
+      const lv = $("level");
+      if (b.dataset.side === "level") { foldLevel(!lv.classList.contains("lv-open")); return; }
+      const fold = folded.matches, same = lv.classList.contains("open") && S.side === b.dataset.side;
       setSide(b.dataset.side);
-      if (fold) { lv.classList.toggle("open", !same); $("lv-toggle").setAttribute("aria-expanded", !same); }
+      if (fold) { foldLevel(false); lv.classList.toggle("open", !same); $("lv-toggle").setAttribute("aria-expanded", !same); }
     });
     $("side-game").addEventListener("click", (e) => {
       const q = e.target.closest("button[data-qonly], button[data-qmeta]");
@@ -1711,7 +1909,7 @@
       S.level = i !== undefined && db.isLevel[i] ? w : "";
       renderLevel(); suggest(); update();
     });
-    ln.addEventListener("keydown", (e) => { if (e.key === "Enter") { const first = $("lv-sugg").querySelector("button"); if (first && !$("lv-sugg").hidden && !S.level) setLevel(first.dataset.lv); else $("lv-sugg").hidden = true; } if (e.key === "Escape") $("lv-sugg").hidden = true; });
+    ln.addEventListener("keydown", (e) => { if (e.key === "Enter") { const first = $("lv-sugg").querySelector("button"); if (first && !$("lv-sugg").hidden && !S.level) setLevel(first.dataset.lv); else $("lv-sugg").hidden = true; } if (e.key === "Escape" && !$("lv-sugg").hidden) { $("lv-sugg").hidden = true; e.stopPropagation(); } });      // Escape puts the suggestions away first; a second one folds the panel
     $("lv-sugg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setLevel(b.dataset.lv); });
     $("lv-info").addEventListener("toggle", (e) => { const k = e.target.dataset && e.target.dataset.open; if (k) open[k] = e.target.open; }, true);
     $("lv-info").addEventListener("click", (e) => {
@@ -1727,7 +1925,7 @@
         S.quests = keys; S.questKeep = false; setSide("quests"); questsChanged();
       }
     });
-    $("lv-toggle").addEventListener("click", (e) => { const open = $("level").classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", open); });
+    $("lv-toggle").addEventListener("click", (e) => { foldLevel(false); const open = $("level").classList.toggle("open"); e.currentTarget.setAttribute("aria-expanded", open); });
     // restrictions
     $("level").addEventListener("click", (e) => {
       const b = e.target.closest(".seg button");
@@ -1762,13 +1960,14 @@
       else if (b.dataset.act === "sem-show") { sem.error = ""; semOf(w); refreshSemDetail(); }
       else if (b.dataset.act === "sem-use") {
         // From a building to the modifiers that fit it: the Modifiers column of the Rack Finder, limited to them.
-        S.sem.text = w.toUpperCase(); semParse(); S.sem.only = true; S.kinds.M = true; sem.best = null; S.shown.M = PAGE; $("sem-in").value = S.sem.text;
+        S.sem.text = w.toUpperCase(); semParse(); S.sem.only = true; S.kinds.M = true; S.tab = "M"; S.dd = "M-sem"; sem.best = null; S.shown.M = PAGE; $("sem-in").value = S.sem.text;
         if (S.mode === "loadout") setMode("rack"); else { renderChips(); update(); }
         $("detail").classList.remove("open");
       }
       else if (b.dataset.act === "start-with") {
         // From a metaword to the buildings that can fill one of its spaces: the Rack Finder, limited to that first letter.
         S.starts = b.dataset.letter; $("f-starts").value = S.starts.toUpperCase(); S.kinds = { T: true, H: true, M: false };
+        if (S.tab === "M") S.tab = "T";
         if (!$("tools").classList.contains("open")) $("tools-toggle").click();
         setMode("rack");
       }
@@ -2051,7 +2250,7 @@
     S.loadout = S.loadout.filter((w) => db.index.has(w) && db.isLevel[db.index.get(w)]);
     if (S.level && !(db.index.has(S.level) && db.isLevel[db.index.get(S.level)])) S.level = "";
     if (S.want && db.index.has(S.want)) S.sel = db.index.get(S.want);
-    semParse();
+    semLinked();
     setMode(S.mode);
     renderChips();
     startLink();
