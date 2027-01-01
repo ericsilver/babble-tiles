@@ -19,6 +19,7 @@
     shown: { T: PAGE, H: PAGE, M: PAGE, L: PAGE * 2 }, allStats: false,
     quests: [], questAll: false, questKeep: true, adjacent: false, side: "rules",
     rackBase: null, plan: null, tint: {}, save: null, onlyOwned: false,
+    pat: "", patBefore: true, patAfter: true, patMirror: false, patCan: false,      // Metaword Finder: the letters placed, and its options
   };
   /** The chosen quests as engine keys, most wanted first ("letter:x" for a use-this-letter quest). */
   const questKeys = () => S.quests.slice();
@@ -84,9 +85,97 @@
       rules, sort: S.sort === "alpha" ? "alpha" : S.sort, dir: S.sort === "alpha" ? 1 : -1,
       quests: questKeys(), questAll: S.questAll, questKeep: S.questKeep, adjacent: S.adjacent,
     };
+    if (S.mode === "meta") return metaSearch(q);
     if (loadout) Object.assign(q, { levelsOnly: true, tiers: S.tiers, applyStarterRules: true });
     else Object.assign(q, { rack: S.rack, useAll: S.useAll, applyWordRules: S.hideBlocked, built: builtWords() });
     return E.search(db, q);
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Metaword Finder. A row of three or more buildings spells a metaword from their first letters, and every
+  // building in the row gains half of that word's bonuses. The player types the letters already placed, with
+  // a gap for each empty space; the words that fit are the rows still possible. The level's word rules are
+  // not applied to a metaword: it is spelled by buildings, not by tiles.
+  // ------------------------------------------------------------------------------------------
+  let metaPat = null, metaStarts = null;
+  const metaPattern = () => (metaPat && metaPat.text === S.pat ? metaPat : (metaPat = E.patternOf(S.pat)));
+  const metaOpts = () => ({ pattern: metaPattern(), patStart: !S.patBefore, patEnd: !S.patAfter, patMirror: S.patMirror });
+  /** First letters the rack can start a building with now, as counts of towers and harvesters: { a: 12, ... }. Null with no tiles. */
+  function rackStarts() {
+    if (!E.rackOf(S.rack).size) return null;
+    const ids = E.search(db, { rack: S.rack, kinds: "TH", rules: rulesNow(), applyWordRules: true, built: builtWords() }).ids, n = {};
+    for (let k = 0; k < ids.length; k++) { const c = db.words[ids[k]].charAt(0); n[c] = (n[c] || 0) + 1; }
+    return n;
+  }
+  /** The letters of a word that no placed building supplies yet, each once, in word order. */
+  function metaNeeds(word, f) {
+    const P = f.reversed ? metaPattern().back : metaPattern(), need = [];
+    for (let k = 0; k < word.length; k++) { const j = k - f.at; if (!(j >= 0 && j < P.len && P.code[j] >= 0) && !need.includes(word.charAt(k))) need.push(word.charAt(k)); }
+    return need;
+  }
+  function metaSearch(q) {
+    Object.assign(q, metaOpts(), { quests: [], questAll: false });
+    const byAdds = S.sort === "adds";
+    if (byAdds || q.sort === "quests") q.sort = "budget";
+    const res = E.search(db, q);
+    if (S.patCan && metaStarts) res.ids = res.ids.filter((i) => { const f = E.fitWord(db.words[i], q.pattern, q.patStart, q.patEnd, q.patMirror); return metaNeeds(db.words[i], f).every((c) => metaStarts[c]); });
+    if (byAdds) {
+      // Fewest buildings still to add first; among equals the stronger word, which is the order the search gave.
+      const rank = new Map(); res.ids.forEach((i, k) => rank.set(i, k));
+      res.ids = Int32Array.from(Array.from(res.ids).sort((a, b) => (db.len[a] - db.len[b]) || (rank.get(a) - rank.get(b))));
+    }
+    return res;
+  }
+  /** A word in a card, with the letters already placed greyed and the letters still to build underlined. */
+  function metaWordHtml(word, f) {
+    const P = f.reversed ? metaPattern().back : metaPattern();
+    let h = "";
+    for (let k = 0; k < word.length; k++) {
+      const j = k - f.at, ch = word.charAt(k);
+      h += j >= 0 && j < P.len && P.code[j] >= 0 ? `<span class="pl">${ch}</span>` : `<span class="nw${metaStarts && !metaStarts[ch] ? " no" : ""}">${ch}</span>`;
+    }
+    return h;
+  }
+  function metaEmptyHtml() {
+    return `<div class="empty"><h2>Spell a word with your buildings</h2>
+      <p>Three or more buildings in a row make a <b>metaword</b> when their first letters spell a word, read left to right or top to bottom. Every building in the row then gains half of that word's bonuses.</p>
+      <p>Type the first letter of each building you have placed, in order, with <b>_</b> or a space for each empty space between them. <b>B_TH</b> finds BATH and BOTH, and longer rows such as BATHS and SABBATH that need more buildings at either end.</p>
+      <div class="try"><span class="lab" style="align-self:center;font-size:11px;font-weight:700;color:#68718a">TRY</span>
+      ${["b_th", "t_w_r", "qu", "f__st"].map((x) => `<button type="button" class="chip" data-pat="${x}">${x.toUpperCase()}</button>`).join("")}</div></div>`;
+  }
+  /** Nothing fits: say which limit is in the way and how many words fit without it. */
+  function metaNoneHtml() {
+    const shown = esc(S.pat.toUpperCase()), n = (x) => `<b>${x.toLocaleString("en-US")}</b> ${x === 1 ? "word fits" : "words fit"}`;
+    const plain = E.search(db, metaOpts()).ids.length, open = E.search(db, { pattern: metaPattern(), patMirror: S.patMirror }).ids.length;
+    let text, btns = "";
+    if (plain > 0 && S.patCan && metaStarts && !filtersActive()) {
+      text = `No word that fits ${shown} needs only letters your rack can start a building with. Without that limit ${n(plain)}.`;
+      btns = `<button type="button" class="btn" data-act="pat-can-off">Show them all</button>`;
+    } else if (plain > 0) {
+      text = `No word that fits ${shown} passes your filters. Without the filters ${n(plain)}.`;
+      btns = `<button type="button" class="btn" data-act="reset-filters">Reset filters</button>`;
+    } else if (open > 0) {
+      text = `No word fits ${shown} with the row closed on that side. With room to add on both sides ${n(open)}.`;
+      btns = `<button type="button" class="btn" data-act="pat-open">Allow room on both sides</button>`;
+    } else text = `No word of 3 or more letters has the letters ${shown} in those places.`;
+    return `<div class="empty"><h2>No words</h2><p>${text}</p>${btns ? `<div class="jump">${btns}</div>` : ""}</div>`;
+  }
+  /** In a word's details: which of its letters are placed, which are still to build, and what the rack can start. */
+  function metaDetailHtml(r) {
+    const pat = metaPattern(), f = pat.fixed ? E.fitWord(r.word, pat, !S.patBefore, !S.patAfter, S.patMirror) : null;
+    const gain = `<p>As a metaword it gives every building in its row half of ${r.kind === "Q" || r.kind === "A" ? "what this modifier adds" : "this word's bonuses over a plain building, and half of its specials"}, before talents and relics.</p>`;
+    if (!f) return `<div class="d-sec"><h3>As a metaword</h3>${gain}</div>`;
+    const P = f.reversed ? pat.back : pat, need = metaNeeds(r.word, f);
+    let row = "";
+    for (let k = 0; k < r.word.length; k++) {
+      const j = k - f.at, placed = j >= 0 && j < P.len && P.code[j] >= 0, ch = r.word.charAt(k);
+      row += `<span class="mini${placed ? "" : " need" + (metaStarts && !metaStarts[ch] ? " no" : "")}">${ch.toUpperCase()}</span>`;
+    }
+    const left = r.word.length - P.fixed;
+    const btn = (ch) => { const c = metaStarts ? metaStarts[ch] || 0 : -1; return `<button type="button" class="btn ghost small" data-act="start-with" data-letter="${ch}"${c === 0 ? " disabled" : ""}>${ch.toUpperCase()}${c >= 0 ? ` · ${c.toLocaleString("en-US")}` : ""}</button>`; };
+    return `<div class="d-sec"><h3>As a metaword</h3><p class="mw-row">${row}</p>` +
+      `<p>${left} of its ${r.word.length} buildings ${left === 1 ? "is" : "are"} still to add: the dashed letters are the first letters they need${f.reversed ? ". This row reads right to left or bottom to top" : ""}.</p>` +
+      `<p class="mw-need"><span>${metaStarts ? "Buildings your rack spells that start with" : "Buildings that start with"}</span> ${need.map(btn).join(" ")}</p>${gain}</div>`;
   }
 
   function statBits(r, rules) {
@@ -126,14 +215,15 @@
 
   function cardHtml(i, rules, rackSize) {
     const r = E.record(db, i), loadout = S.mode === "loadout";
-    const meta2 = loadout
+    const fit = S.mode === "meta" ? E.fitWord(r.word, metaPattern(), !S.patBefore, !S.patAfter, S.patMirror) : null;
+    const meta2 = fit ? `${r.length - (fit.reversed ? metaPattern().back : metaPattern()).fixed} to build${fit.reversed ? " · backwards" : ""}` : loadout
       ? `<span class="tdot" style="--tc:var(${TIER_COLOR[r.tier]})">${esc(meta.tiers[r.tier].name)}</span>`
       : `${r.length} · ${r.points} pts${rackSize && r.length === rackSize ? ' <span class="all">ALL TILES</span>' : ""}`;
     const star = S.save && S.save.mastery[r.word] === 7 ? ' <span class="star" title="Mastered">★</span>' : "", own = loadout && S.save && S.save.unlocked.has(r.word) ? ' <span class="own" title="In your collection">owned</span>' : "";
     const card = `<button type="button" class="card ${KIND_CLASS(r)}" data-i="${i}"${i === S.sel ? ' aria-current="true"' : ""}>` +
-      `<span class="blk" aria-hidden="true">${r.word.charAt(0)}</span><span class="w">${r.word}${star}${own}</span><span class="meta">${meta2}</span>` +
+      `<span class="blk" aria-hidden="true">${r.word.charAt(0)}</span><span class="w">${fit ? metaWordHtml(r.word, fit) : r.word}${star}${own}</span><span class="meta">${meta2}</span>` +
       `<span class="st">${statBits(r, rules)}</span></button>`;
-    if (loadout) return card;
+    if (loadout || fit) return card;
     return `<div class="cardw">${card}<button type="button" class="rm" data-rm="${i}" title="Take the letters of ${r.word.toUpperCase()} off the rack, as if you had played it">Remove these letters</button></div>`;
   }
 
@@ -143,7 +233,16 @@
     const loadout = S.mode === "loadout", rules = rulesNow();
     const out = $("out"), status = $("status");
     renderPlan();
-    if (!loadout && !E.rackOf(S.rack).size) {
+    const metaMode = S.mode === "meta";
+    if (metaMode && !metaPattern().fixed) {
+      last = { ids: new Int32Array(0), blocked: 0 };
+      for (const k of "THM") $("n-" + k).textContent = "0";
+      status.textContent = "";
+      out.innerHTML = metaEmptyHtml();
+      return;
+    }
+    if (metaMode) metaStarts = rackStarts();
+    if (!loadout && !metaMode && !E.rackOf(S.rack).size) {
       last = { ids: new Int32Array(0), blocked: 0 };
       for (const k of "THM") $("n-" + k).textContent = "0";
       status.textContent = "";
@@ -173,9 +272,11 @@
     const groups = { T: [], H: [], M: [] };
     for (let k = 0; k < ids.length; k++) { const kd = db.kind[ids[k]]; groups[kd === 0 ? "T" : kd === 1 ? "H" : "M"].push(ids[k]); }
     for (const k of "THM") $("n-" + k).textContent = groups[k].length.toLocaleString("en-US");
-    status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word" : "words"} from <b>${esc(S.rack.toUpperCase())}</b>` +
+    if (metaMode) status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word fits" : "words fit"} <b>${esc(S.pat.toUpperCase())}</b>. Grey letters are placed and underlined letters are still to build` +
+      (metaStarts ? "; a red one starts no building your rack can spell now." : ".");
+    else status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word" : "words"} from <b>${esc(S.rack.toUpperCase())}</b>` +
       (last.blocked ? `. ${last.blocked.toLocaleString("en-US")} more are refused by the level's rules.` : ".");
-    if (!ids.length) { out.innerHTML = noWordsHtml(); return; }
+    if (!ids.length) { out.innerHTML = metaMode ? metaNoneHtml() : noWordsHtml(); return; }
     const names = { T: "Towers", H: "Harvesters", M: "Modifiers" };
     let h = '<div class="cols">';
     for (const k of "THM") {
@@ -291,6 +392,7 @@
     let h = `<div class="${kc}"><div class="d-head"><div><h3 class="d-word"${r.length > 10 ? ' style="font-size:19px"' : ""}>${r.word}</h3>` +
       `<p class="d-kind">${esc(r.cursed ? "cursed tower" : r.kindName)} · ${r.length} letters · ${r.points} letter points · strength ${fmt(r.budget, 1)}</p></div>` +
       `<span class="blk big" aria-hidden="true">${r.word.charAt(0)}</span></div>`;
+    if (S.mode === "meta") h += metaDetailHtml(r);
     if (r.kind === "T") {
       h += `<dl class="stats"><dt>HP</dt><dd>${fmt(r.health)}${d(r.health, B.T.h)}</dd><dt>Armor</dt><dd>${fmt(r.armor)}${d(r.armor, B.T.a)}</dd>` +
         `<dt>Dmg</dt><dd>${fmt(r.damage)}${d(r.damage, B.T.d)}</dd><dt>Atk Spd</dt><dd>${fmt(r.attackSpeed)} <small>(${fmt(r.aps)}/sec)</small></dd>` +
@@ -500,7 +602,7 @@
     if (!db) return;
     if (!name) {
       info.innerHTML = "";
-      note.textContent = S.mode === "rack" ? "Every word is also a level. Type the one you are playing to apply its word rules." : "Type the level you plan to play to apply its starting-building rules.";
+      note.textContent = S.mode !== "loadout" ? "Every word is also a level. Type the one you are playing to apply its word rules." : "Type the level you plan to play to apply its starting-building rules.";
       return;
     }
     const i = db.index.get(name);
@@ -518,7 +620,7 @@
     if (!lv.mods) h += `<p class="lv-note">Loading level mods.</p>`;
     else if (!lv.mods.length) h += `<p class="mods-h">Level Mods:</p><p class="lv-note" style="margin-top:2px">None. Only the 3-letter minimum applies.</p>`;
     else {
-      const rack = S.mode === "rack";
+      const rack = S.mode !== "loadout";
       h += `<p class="mods-h">Level Mods:</p><ul class="mods">` + lv.mods.map((m) => {
         const one = E.rulesFrom([m]);
         const applied = rack ? (E.hasWordRules(one) || one.uniqueTowerFirst || one.uniqueTowerLen || one.uniqueModLen) : E.hasStarterRules(one);
@@ -530,7 +632,7 @@
       if (!rack && r.loadoutLimit) h += `<p class="hint">This level lets you bring ${r.loadoutLimit} starting buildings.</p>`;
     }
     if (lv.mods && lv.tier === 7) h += fixedHtml(lv);
-    if (lv.mods && S.mode === "rack") h += questsHtml(lv) + seedHtml(lv);
+    if (lv.mods && S.mode !== "loadout") h += questsHtml(lv) + seedHtml(lv);
     info.innerHTML = h;
     note.textContent = "";
   }
@@ -711,6 +813,7 @@
   }
   function renderSort() {
     const opts = [["budget", "Strength"], ["length", "Length"], ["points", "Letter points"], ["alpha", "A to Z"], ["dps", "Tower DPS"], ["rate", "Harvest rate"], ["quests", "Quests moved"]];
+    if (S.mode === "meta") opts.splice(0, opts.length, ["adds", "Fewest to build"], ["budget", "Strength"], ["points", "Letter points"], ["alpha", "A to Z"], ["dps", "Tower DPS"], ["rate", "Harvest rate"]);
     $("sort").innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("") +
       `<optgroup label="By stat">${E.STATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</optgroup>`;
     $("sort").value = S.sort;
@@ -731,16 +834,21 @@
     questsChanged();
   }
   function setMode(m) {
-    S.mode = m === "loadout" ? "loadout" : "rack";
-    document.body.className = "mode-" + S.mode;
+    S.mode = m === "loadout" ? "loadout" : m === "meta" ? "meta" : "rack";
+    // The Metaword Finder opens sorted by how few buildings a word still needs; the other modes have no such order.
+    if (S.mode === "meta") { if (!S.metaOpen && (S.sort === "budget" || S.sort === "quests")) S.sort = "adds"; S.metaOpen = true; }
+    else { S.metaOpen = false; if (S.sort === "adds") S.sort = S.quests.length ? "quests" : "budget"; }
+    document.body.classList.remove("mode-rack", "mode-loadout", "mode-meta");
+    document.body.classList.add("mode-" + S.mode);
     for (const t of document.querySelectorAll(".tabs button")) t.setAttribute("aria-selected", t.dataset.mode === S.mode);
     if (S.mode !== "rack") hideSplash();
-    renderChips(); renderLevel(); update();
+    $("pat").value = S.pat.toUpperCase(); $("pat-before").checked = S.patBefore; $("pat-after").checked = S.patAfter; $("pat-mirror").checked = S.patMirror; $("pat-can").checked = S.patCan;
+    renderSort(); renderChips(); renderLevel(); update();
   }
   /** Every filter off. The player's quests stay listed and go on deciding the order; they stop hiding words. */
   function resetFilters() {
     S.kinds = { T: true, H: true, M: true }; S.res = {}; S.stats = new Set(); S.starts = S.ends = S.contains = ""; S.minLen = S.maxLen = 0;
-    S.sort = S.quests.length ? "quests" : "budget"; S.tiers = [1, 1, 1, 1, 1, 1, 1, 1]; S.rank = 8;
+    S.sort = S.mode === "meta" ? "adds" : S.quests.length ? "quests" : "budget"; S.tiers = [1, 1, 1, 1, 1, 1, 1, 1]; S.rank = 8;
     S.questAll = false; S.questKeep = false; S.adjacent = false; S.useAll = false;
     for (const id of ["f-starts", "f-ends", "f-contains", "f-min", "f-max"]) $(id).value = "";
     $("sort").value = S.sort; $("rank").value = "8"; $("o-all").checked = false;
@@ -764,6 +872,14 @@
     hashTimer = setTimeout(() => {
       const p = new URLSearchParams();
       if (S.mode === "loadout") p.set("m", "l");
+      if (S.mode === "meta") {
+        p.set("m", "p");
+        if (S.pat) p.set("p", S.pat);
+        if (!S.patBefore) p.set("pb", "0");
+        if (!S.patAfter) p.set("pa", "0");
+        if (S.patMirror) p.set("pm", "1");
+        if (S.patCan) p.set("pc", "1");
+      }
       if (S.rack) p.set("r", S.rack);
       if (S.level) p.set("lv", S.level);
       if (S.loadout.length) p.set("lo", S.loadout.join("."));
@@ -779,6 +895,8 @@
   function loadHash() {
     const p = new URLSearchParams(location.hash.slice(1));
     if (p.get("m") === "l") S.mode = "loadout";
+    if (p.get("m") === "p") S.mode = "meta";
+    S.pat = E.patternOf(p.get("p")).text; S.patBefore = p.get("pb") !== "0"; S.patAfter = p.get("pa") !== "0"; S.patMirror = p.get("pm") === "1"; S.patCan = p.get("pc") === "1";
     if (p.get("r")) S.rack = cleanRack(p.get("r"));
     if (p.get("lv")) S.level = E.cleanWord(p.get("lv"));
     if (p.get("lo")) S.loadout = p.get("lo").split(".").map(E.cleanWord).filter(Boolean).slice(0, 5);
@@ -792,6 +910,15 @@
 
   function update() {
     render(); renderSlots(); saveHash();
+  }
+  /** The letters placed changed (typed, or a sample picked). The field shows them in capitals with _ for a gap. */
+  function setPat(text, typing) {
+    S.pat = E.patternOf(text).text;
+    const el = $("pat"), shown = S.pat.toUpperCase();
+    if (el.value !== shown) { const at = el.selectionStart; el.value = shown; if (typing && at != null) el.setSelectionRange(at, at); }
+    S.shown.T = S.shown.H = S.shown.M = PAGE;
+    if (!typing) el.focus();
+    update();
   }
   /** A link opened in a tab that already shows the page changes only the hash. */
   function applyHash() {
@@ -921,7 +1048,7 @@
     cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
     const ctx = cv.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
-    if (S.mode !== "rack") setMode("rack");
+    if (S.mode === "loadout") setMode("rack");
     hideSplash();
     return applyRead(ctx.getImageData(0, 0, cv.width, cv.height), cv, false, false);
   }
@@ -955,7 +1082,7 @@
     track.addEventListener("ended", () => stopWatch("The shared window closed."));
     $("b-watch").textContent = "Stop sharing"; $("b-watch").classList.add("on");
     document.body.classList.add("watching");
-    if (S.mode !== "rack") setMode("rack");
+    if (S.mode === "loadout") setMode("rack");
     hideSplash(); renderRack(); paintWatch();
     // Polls on its own from here on: twice a second, and at once when the page comes back into view.
     watch.stop = ticker(WATCH_MS, () => watchTick(false));
@@ -994,7 +1121,7 @@
   }
 
   function wire() {
-    document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setMode(b.dataset.mode); });
+    document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { setMode(b.dataset.mode); if (S.mode === "meta") $("pat").focus(); } });
     // rack: the tiles are the text field. A field kept out of sight holds the letters so that phones show a keyboard.
     const rin = $("rack-in");
     rin.addEventListener("input", () => setRack(rin.value));
@@ -1078,6 +1205,9 @@
       else if (b.dataset.focus === "rack") focusRack();
       else if (b.dataset.more) { S.shown[b.dataset.more] += PAGE * 2; render(); }
       else if (b.dataset.rack) setRack(b.dataset.rack, { focus: true });
+      else if (b.dataset.pat) setPat(b.dataset.pat);
+      else if (b.dataset.act === "pat-can-off") { S.patCan = false; $("pat-can").checked = false; update(); }
+      else if (b.dataset.act === "pat-open") { S.patBefore = S.patAfter = true; $("pat-before").checked = $("pat-after").checked = true; update(); }
       else if (b.dataset.rm) removeWord(+b.dataset.rm);
       else if (b.dataset.plan !== undefined) { S.plan = { kinds: b.dataset.plan }; render(); }
       else if (b.dataset.act === "plan-close") { S.plan = null; render(); }
@@ -1118,6 +1248,8 @@
     $("stats-more").addEventListener("click", () => { S.allStats = !S.allStats; renderChips(); });
     $("tools-toggle").addEventListener("click", (e) => { const open = $("tools").classList.toggle("open"); e.currentTarget.textContent = open ? "Fewer filters" : "More filters"; e.currentTarget.setAttribute("aria-expanded", open); });
     $("reset").addEventListener("click", resetFilters);
+    $("pat").addEventListener("input", (e) => setPat(e.target.value, true));
+    for (const [id, key] of [["pat-before", "patBefore"], ["pat-after", "patAfter"], ["pat-mirror", "patMirror"], ["pat-can", "patCan"]]) $(id).addEventListener("change", (e) => { S[key] = e.target.checked; S.shown.T = S.shown.H = S.shown.M = PAGE; update(); });
     const text = (id, key) => $(id).addEventListener("input", (e) => { S[key] = E.cleanWord(e.target.value); S.shown.L = PAGE * 2; update(); });
     text("f-starts", "starts"); text("f-ends", "ends"); text("f-contains", "contains");
     $("f-min").addEventListener("input", (e) => { S.minLen = +e.target.value || 0; update(); });
@@ -1172,6 +1304,12 @@
       if (!b || S.sel < 0) return;
       const w = db.words[S.sel];
       if (b.dataset.act === "remove") { removeWord(S.sel); renderDetail(); }
+      else if (b.dataset.act === "start-with") {
+        // From a metaword to the buildings that can fill one of its spaces: the Rack Finder, limited to that first letter.
+        S.starts = b.dataset.letter; $("f-starts").value = S.starts.toUpperCase(); S.kinds = { T: true, H: true, M: false };
+        if (!$("tools").classList.contains("open")) $("tools-toggle").click();
+        setMode("rack");
+      }
       else if (b.dataset.act === "mastery-goals") { b.disabled = true; b.textContent = "Loading"; loadMastery().then(() => renderDetail()).catch(() => { b.textContent = "The goals did not load"; }); }
       else if (b.dataset.act === "loadout") toggleLoadout(w);
       else if (b.dataset.act === "level") { setLevel(w); $("detail").classList.remove("open"); window.scrollTo({ top: 0 }); }
@@ -1308,7 +1446,7 @@
     let redraw = first;
     if (st.game === "level" && st.rack) {
       const letters = cleanRack(String(st.rack.tiles || "") + String(st.rack.staging || ""));
-      if (force || letters !== link.applied) { link.applied = letters; if (letters !== S.rack || force) { if (S.mode !== "rack") setMode("rack"); setRack(letters); redraw = false; } }
+      if (force || letters !== link.applied) { link.applied = letters; if (letters !== S.rack || force) { if (S.mode === "loadout") setMode("rack"); setRack(letters); redraw = false; } }
       const lv = String((st.level && st.level.word) || "").toLowerCase();
       if (lv && lv !== link.level) { link.level = lv; if (db.index.has(lv) && db.isLevel[db.index.get(lv)] && lv !== S.level) setLevel(lv); }
       // The game's quests go into the Quests tab when they change; the player's order among them is kept.

@@ -12,14 +12,14 @@
 <meta property="og:description" content="What Babble Rack does, where its data comes from, its limits and its privacy terms.">
 <meta property="og:image" content="https://babbletiles.com/og.png">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 <script src="config.js"></script>
 </head>
 <body class="page">
 <header class="top">
   <a class="brand" href="./" aria-label="Babble Rack home"><img src="logo.svg" alt="Babble Rack" width="293" height="34">
   <span class="brand-sub">Unofficial word finder for <b>Towers of Babble</b></span></a>
-  <nav class="links" aria-label="Pages" style="margin-left:auto"><a href="./">Word finder</a><a href="./#m=l">Loadout planner</a><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
+  <nav class="links" aria-label="Pages" style="margin-left:auto"><a href="./">Word finder</a><a href="./#m=l">Loadout planner</a><a href="./#m=p">Metaword finder</a><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
 </header>
 <main class="doc">
 
@@ -34,6 +34,7 @@
 <li><b>Hint.</b> One suggestion at a time, by kind and trait, as the game's HINT button gives, with no price.</li>
 <li><b>What a level fixes.</b> Under a level's mods: its quests with the Mystery Word answer, a Void level's starting letters and relic order, and on other tiers the attempt's seed, found from your starting letters, with the relic offer and upgrade cards it leads to.</li>
 <li><b>Loadout Planner.</b> Browse every tower and harvester you can collect, filter by the difficulty tier of the level that unlocks it and by stat, check a planned loadout against a level's starting-building rules, and see each word's mastery goals and mastered stats.</li>
+<li><b>Metaword Finder.</b> A row of buildings spells a word from their first letters. Type the letters already in the row, with a gap for each empty space, and see every word the row can still become, the letters still to build, and which of those your rack can start.</li>
 <li><b><a href="rules.html">Rules reference.</a></b> Stat formulas, difficulty tiers, ranks, every level mod, quest, relic and letter upgrade, hints, word mastery, and what a level fixes in advance.</li>
 </ul>
 
@@ -44,7 +45,7 @@
 
 <h2>Limits</h2>
 <ul>
-<li>Word stats are shown as the word list gives them. Relics, semantic bonuses, meta-words, high-score bonuses and communal quests are not added in, and letter upgrades are added only as a note on the words that use an upgraded letter. Quests that do not depend on the word made (holding resources, rack clears, meta-words and the like) are listed on the rules page and have no filter.</li>
+<li>Word stats are shown as the word list gives them. Relics, semantic bonuses, metaword bonuses, high-score bonuses and communal quests are not added in, and letter upgrades are added only as a note on the words that use an upgraded letter. Quests that do not depend on the word made (holding resources, rack clears, metawords and the like) are listed on the rules page and have no filter.</li>
 <li>The screen reader was tested on the game's five store screenshots and on a running game in a 2560 by 1080 window, shared through Chrome. Twenty letters were checked against real tiles; the shapes for C, F, J, N, S and Z come from a look-alike typeface. Tiles it is unsure of are outlined in red, and the letters can always be corrected by typing. Tiles tinted by letter upgrades have not been seen in testing and may be misread.</li>
 <li>The level forecasts (quests, a Void level's starting letters and relic order, the attempt's seed and what it offers) were checked against the game's own code run offline; the quests and the seed were also checked against one running game. The seed search needs the rack exactly as the level dealt it.</li>
 <li>The level name is filled in only when it matches a level in the word list letter for letter. On heavily compressed screenshots it is left blank.</li>

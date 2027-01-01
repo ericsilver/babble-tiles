@@ -50,14 +50,14 @@ def page(title, desc, path, body, cls="page"):
 <meta property="og:description" content="{e(desc)}">
 <meta property="og:image" content="{DOMAIN}/og.png">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 <script src="config.js"></script>
 </head>
 <body class="{cls}">
 <header class="top">
   <a class="brand" href="./" aria-label="Babble Rack home"><img src="logo.svg" alt="Babble Rack" width="293" height="34">
   <span class="brand-sub">Unofficial word finder for <b>Towers of Babble</b></span></a>
-  <nav class="links" aria-label="Pages" style="margin-left:auto"><a href="./">Word finder</a><a href="./#m=l">Loadout planner</a><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
+  <nav class="links" aria-label="Pages" style="margin-left:auto"><a href="./">Word finder</a><a href="./#m=l">Loadout planner</a><a href="./#m=p">Metaword finder</a><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
 </header>
 <main class="doc">
 {body}
@@ -434,7 +434,8 @@ def rules_page():
 <li><a href="#quests">Quests</a></li><li><a href="#hints">Hints</a></li>
 <li><a href="#mastery">Word mastery</a></li><li><a href="#upgrades">Letter upgrades</a></li>
 <li><a href="#relics">Relics</a></li><li><a href="#seeds">What is fixed and what is drawn</a></li>
-<li><a href="#rack">The rack and its tiles</a></li><li><a href="#cursed">Cursed words</a></li>
+<li><a href="#metawords">Metawords</a></li><li><a href="#rack">The rack and its tiles</a></li>
+<li><a href="#cursed">Cursed words</a></li>
 <li><a href="#sources">Sources and method</a></li>
 </ul>
 
@@ -523,6 +524,10 @@ def rules_page():
 <h2 id="seeds">What is fixed and what is drawn</h2>
 {seeds_section(sim)}
 """}
+<h2 id="metawords">Metawords</h2>
+<p>A building counts as the first letter of its word. Three or more buildings side by side in one row or one column spell a metaword when those letters, read left to right or top to bottom, make a word in the game's list. The whole line has to be the word: a line that reads BATHS counts as BATHS, and the BATH inside it does not count. An empty space breaks the line.</p>
+<p>Every building in the line gains half of the metaword's bonuses. For a tower or harvester word that is half of what its stats add over a plain building of its kind, and half of its specials. For a modifier word it is half of what the modifier adds. A building can stand in a row and a column at once and gain from both. Talents and relics raise the half, and the MIRRORED relic also reads rows right to left and columns bottom to top.</p>
+<p>The <a href="./#m=p">Metaword Finder</a> takes the letters already in a line, with a gap for each empty space, and lists the words the line can still become.</p>
 <h2 id="rack">The rack and its tiles</h2>
 <p>A level starts with 10 rack slots. Wood buys 2 more slots at a time (50, 100, 200, 400, 540, 729 wood), up to 45. Tiles are drawn by weight, with the chance of a vowel adjusted to keep roughly 40% vowels in hand.</p>
 {table(["Weight", "Letters"], [(wt, " ".join(sorted(k for k, v in weights.items() if v == wt))) for wt in sorted(set(weights.values()), reverse=True)], num=(0,))}
@@ -535,7 +540,7 @@ def rules_page():
 
 <h2 id="sources">Sources and method</h2>
 <p class="src">Word stats, level tiers, level mods and cursed-word values on this site are read from an installed copy of the game: the word list in <code>units.json</code> and the game's own level and rule code, run offline. The word and starting-building rules in the finder are tested against the game's functions on {N(284574)} word and level pairs, and the quest filters against the game's quest function on every word in the list. Formulas for attack speed, range, crits, auras and harvesting follow the community guide <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3846138119">Stats and technical info</a> by BadPiggy1024 (build 256), with constants checked against the game where they are exposed. The game is by Everybody House Games: <a href="https://store.steampowered.com/app/4984400/Towers_of_Babble/">Steam store page</a>.</p>
-<p class="src">Hint, mastery, letter-upgrade, relic and draw rules are ported from the game's code and checked against that code run offline; the starting letters were also checked against a running game. Not covered: semantic bonuses, meta-words, high-score bonuses, communal quests and enemy stats. The open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a> by Mootzfeldt covers several of those.</p>
+<p class="src">Hint, mastery, letter-upgrade, relic and draw rules are ported from the game's code and checked against that code run offline; the starting letters were also checked against a running game. The metaword rules are read from the same code and have not been checked in a running game. Not covered: semantic bonuses, high-score bonuses, communal quests and enemy stats. The open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a> by Mootzfeldt covers several of those.</p>
 """
     return page("Towers of Babble rules: stats, level tiers, level mods and quests | Babble Rack",
                 "Rules reference for Towers of Babble: how words become towers, harvesters and modifiers, stat formulas, the eight difficulty tiers, every level mod with how often it appears, and every quest.",
@@ -569,6 +574,7 @@ def about_page():
 <li><b>Hint.</b> One suggestion at a time, by kind and trait, as the game's HINT button gives, with no price.</li>
 <li><b>What a level fixes.</b> Under a level's mods: its quests with the Mystery Word answer, a Void level's starting letters and relic order, and on other tiers the attempt's seed, found from your starting letters, with the relic offer and upgrade cards it leads to.</li>
 <li><b>Loadout Planner.</b> Browse every tower and harvester you can collect, filter by the difficulty tier of the level that unlocks it and by stat, check a planned loadout against a level's starting-building rules, and see each word's mastery goals and mastered stats.</li>
+<li><b>Metaword Finder.</b> A row of buildings spells a word from their first letters. Type the letters already in the row, with a gap for each empty space, and see every word the row can still become, the letters still to build, and which of those your rack can start.</li>
 <li><b><a href="rules.html">Rules reference.</a></b> Stat formulas, difficulty tiers, ranks, every level mod, quest, relic and letter upgrade, hints, word mastery, and what a level fixes in advance.</li>
 </ul>
 
@@ -579,7 +585,7 @@ def about_page():
 
 <h2>Limits</h2>
 <ul>
-<li>Word stats are shown as the word list gives them. Relics, semantic bonuses, meta-words, high-score bonuses and communal quests are not added in, and letter upgrades are added only as a note on the words that use an upgraded letter. Quests that do not depend on the word made (holding resources, rack clears, meta-words and the like) are listed on the rules page and have no filter.</li>
+<li>Word stats are shown as the word list gives them. Relics, semantic bonuses, metaword bonuses, high-score bonuses and communal quests are not added in, and letter upgrades are added only as a note on the words that use an upgraded letter. Quests that do not depend on the word made (holding resources, rack clears, metawords and the like) are listed on the rules page and have no filter.</li>
 <li>The screen reader was tested on the game's five store screenshots and on a running game in a 2560 by 1080 window, shared through Chrome. Twenty letters were checked against real tiles; the shapes for C, F, J, N, S and Z come from a look-alike typeface. Tiles it is unsure of are outlined in red, and the letters can always be corrected by typing. Tiles tinted by letter upgrades have not been seen in testing and may be misread.</li>
 <li>The level forecasts (quests, a Void level's starting letters and relic order, the attempt's seed and what it offers) were checked against the game's own code run offline; the quests and the seed were also checked against one running game. The seed search needs the rack exactly as the level dealt it.</li>
 <li>The level name is filled in only when it matches a level in the word list letter for letter. On heavily compressed screenshots it is left blank.</li>

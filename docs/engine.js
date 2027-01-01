@@ -503,8 +503,47 @@
    *   sort        stat key, "budget", "length", "points", "alpha", "dps", "rate" or "quests"; dir 1 ascending, -1 descending
    * Returns { ids: Int32Array (sorted), blocked: number hidden by level rules }.
    */
+  /** Letters already placed, with a gap for each empty space between them: "b_th". A building on the map
+      counts as its first letter, and a row of buildings that spells a word is a metaword. Space, ?, ., - and *
+      are read as gaps; anything else that is not a letter is dropped. */
+  function patternOf(s) {
+    const text = String(s == null ? "" : s).toLowerCase().replace(/[ ?.*-]/g, "_").replace(/[^a-z_]/g, "").slice(0, 15);
+    const code = new Int8Array(text.length), counts = new Uint8Array(26);
+    let mask = 0, fixed = 0;
+    for (let k = 0; k < text.length; k++) {
+      const c = text.charCodeAt(k) - 97;
+      code[k] = c >= 0 && c < 26 ? c : -1;
+      if (code[k] >= 0) { mask |= 1 << c; counts[c]++; fixed++; }
+    }
+    return { text, len: text.length, fixed, mask, counts, code };
+  }
+  /** Where the placed letters sit in a word: the first offset at which every placed letter lines up, or -1.
+      atStart means nothing can be added before the first placed space, atEnd nothing after the last. */
+  function fitPattern(word, pat, atStart, atEnd) {
+    const L = word.length, P = pat.len;
+    if (L < P) return -1;
+    const lo = atEnd ? L - P : 0, hi = atStart ? 0 : L - P;
+    for (let p = lo; p <= hi; p++) {
+      let ok = true;
+      for (let j = 0; j < P; j++) { const c = pat.code[j]; if (c >= 0 && word.charCodeAt(p + j) - 97 !== c) { ok = false; break; } }
+      if (ok) return p;
+    }
+    return -1;
+  }
+  /** How a word takes the placed letters: { at, reversed } or null. With mirror, a row may also be read
+      backwards (the MIRRORED relic), so the word may fit the pattern written right to left. */
+  function fitWord(word, pat, atStart, atEnd, mirror) {
+    let at = fitPattern(word, pat, atStart, atEnd);
+    if (at >= 0) return { at, reversed: false };
+    if (!mirror) return null;
+    if (!pat.back) pat.back = patternOf([...pat.text].reverse().join(""));
+    at = fitPattern(word, pat.back, atEnd, atStart);
+    return at >= 0 ? { at, reversed: true } : null;
+  }
+
   function search(db, q) {
     const n = db.n, rack = q.rack ? rackOf(q.rack) : null;
+    const pat = q.pattern && typeof q.pattern === "object" ? q.pattern : q.pattern ? patternOf(q.pattern) : null;
     const kinds = q.kinds == null ? 15 : [...q.kinds].reduce((m, c) => m | (1 << KIND[c]), 0);
     let need = 0; for (const s of q.stats || []) need |= BIT[s] | 0;
     let res = 0; for (const c of q.res || "") res |= RES_BIT[c] | 0;
@@ -527,6 +566,11 @@
         let miss = 0; const o = i * 26;
         for (let c = 0; c < 26; c++) { const d = counts[o + c] - rc[c]; if (d > 0 && (miss += d) > wild) break; }
         if (miss > wild) continue;
+      }
+      if (pat) {
+        // The placed letters must line up somewhere in the word, and the word must add at least one letter.
+        if (L <= pat.fixed || (db.mask[i] & pat.mask) !== pat.mask) continue;
+        if (!fitWord(db.words[i], pat, q.patStart, q.patEnd, q.patMirror)) continue;
       }
       if (need && (db.smask[i] & need) !== need) continue;
       if (res && db.kind[i] === 1 && !(db.res[i] & res)) continue;
@@ -754,7 +798,7 @@
     critChance, critMult, attackSpeedOf, apsOf, reachOf, harvestCycle, slowPct,
     rulesFrom, hasWordRules, hasStarterRules, wordRuleFail, starterAllowed, builtFail, levelOf, rackOf, search, sortIds,
     QUESTS, QUEST_KEYS, QUEST_LABEL, QBIT, ADJ_BIT, questBitsOf, questSel, questProgress, questRank, questsOf, ensureClassBits,
-    removeLetters, coverRack,
+    removeLetters, coverRack, patternOf, fitPattern, fitWord,
     IMMUNE: { CC, DOT },
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

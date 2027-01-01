@@ -2,7 +2,7 @@
 
 Unofficial word finder and loadout planner for Towers of Babble (Everybody House Games, Steam app 4984400). A static site: no server code, no accounts, no build step for the pages themselves.
 
-- `docs/` is the site. `index.html` holds both modes (Rack Finder and Loadout Planner), `rules.html` is the rules reference, `about.html` covers data sources, limits and privacy.
+- `docs/` is the site. `index.html` holds the three modes (Rack Finder, Loadout Planner and Metaword Finder), `rules.html` is the rules reference, `about.html` covers data sources, limits and privacy.
 - `docs/engine.js` is the search, rule and quest code, and the solver behind Use Every Tile. `docs/app.js` is the interface.
 - `docs/reader.js` reads the rack and the level name from a shared game window or a screenshot, in the browser. `docs/reader-data.js` holds its letter shapes. Both load only when the reader is first used.
 - `docs/sim.js` is the game's draw, relic, letter-upgrade, hint, quest and mastery rules, ported from its code: a level's quests from its name, a Void level's starting letters and relic order, and the attempt's seed found from the starting letters. It loads on first need, with `docs/data/sim.json`.

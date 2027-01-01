@@ -182,7 +182,29 @@ const check = (name, bad, total, sample) => { console.log(`${bad ? "FAIL" : "ok 
     [live.words.map((i) => db.words[i]), towers.words.map((i) => db.words[i]), uniq.words.map((i) => db.words[i])]);
   console.log(`     TTIKIEQRTA: ${live.words.map((i) => db.words[i]).join(" + ")}; towers only: ${towers.words.map((i) => db.words[i]).join(" + ")} leaving ${towers.unused.toUpperCase()}`);
 }
-// 8. Timing.
+// 8. Letters already placed (the Metaword Finder): every pattern against a plain regular expression over the whole list.
+{
+  const cases = [["b_th", 0, 0, 0], ["b_th", 1, 0, 0], ["b_th", 0, 1, 0], ["b_th", 1, 1, 0], ["t_w_r", 0, 0, 0], ["qu", 0, 0, 0], ["_at", 0, 0, 0], ["f__st", 0, 0, 0],
+    ["a", 0, 0, 0], ["zz_", 0, 0, 0], ["b_th", 0, 0, 1], ["drow", 0, 0, 1], ["e__e__e", 0, 0, 0], ["xq", 0, 0, 0], ["abcdefghijklmnop", 0, 0, 0]];
+  let bad = 0, total = 0; const sample = [];
+  for (const [p, s, e, m] of cases) {
+    const pat = E.patternOf(p), rx = new RegExp((s ? "^" : "") + pat.text.replace(/_/g, "[a-z]") + (e ? "$" : ""));
+    const back = new RegExp((e ? "^" : "") + [...pat.text].reverse().join("").replace(/_/g, "[a-z]") + (s ? "$" : ""));
+    const want = new Set();
+    for (let i = 0; i < db.n; i++) { const w = db.words[i]; if (w.length >= 3 && w.length > pat.fixed && (rx.test(w) || (m && back.test(w)))) want.add(i); }
+    const got = E.search(db, { pattern: p, patStart: !!s, patEnd: !!e, patMirror: !!m }).ids;
+    total += want.size + 1;
+    if (!(got.length === want.size && [...got].every((i) => want.has(i)))) { bad++; sample.push([p, s, e, m, got.length, want.size]); }
+  }
+  check("placed letters with gaps vs a regular expression over every word", bad, total, sample);
+  const names = (q) => [...E.search(db, q).ids].map((i) => db.words[i]);
+  const open = names({ pattern: "b_th" }), st = names({ pattern: "b_th", patStart: true }), en = names({ pattern: "b_th", patEnd: true }), done = names({ pattern: "bath" });
+  const f = E.fitWord("sabbath", E.patternOf("b_th"), false, false, false), both = names({ pattern: "b_th", rack: "bathsxq" });
+  const tests = [["bath", "both", "baths", "bathe", "sabbath"].every((w) => open.includes(w)), st.includes("baths") && !st.includes("sabbath"), en.includes("sabbath") && !en.includes("baths"),
+    !done.includes("bath") && done.includes("baths"), !!f && f.at === 3 && !f.reversed, E.patternOf(" B?t.h-*9!").text === "_b_t_h__", both.includes("baths") && !both.includes("bathe")];
+  check("B_TH: BATH, BOTH, BATHS and SABBATH; no room before or after; a finished row; junk in the field; a rack as well", tests.filter((x) => !x).length, tests.length, tests);
+}
+// 9. Timing.
 {
   t0 = Date.now();
   for (let k = 0; k < 20; k++) E.search(db, { rack: "erwygrebgepuoo", kinds: "TH", sort: "budget" });

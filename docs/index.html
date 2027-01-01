@@ -15,7 +15,7 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body class="mode-rack">
 
@@ -27,9 +27,23 @@
   <div class="tabs" role="tablist" aria-label="Mode">
     <button role="tab" id="tab-rack" data-mode="rack" aria-selected="true">Rack Finder</button>
     <button role="tab" id="tab-loadout" data-mode="loadout" aria-selected="false">Loadout Planner</button>
+    <button role="tab" id="tab-meta" data-mode="meta" aria-selected="false">Metaword Finder</button>
   </div>
   <nav class="links" aria-label="Pages"><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
 </header>
+
+  <!-- Metaword Finder: the first letters of the buildings already placed in a row, with gaps -->
+  <section class="patbar only-meta" aria-label="Letters your buildings already spell">
+    <div class="pat-line">
+      <label class="lab" for="pat">Letters placed</label>
+      <input type="text" id="pat" class="pat-in" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="B_TH" aria-describedby="pat-help">
+      <label class="chk"><input type="checkbox" id="pat-before" checked> Room to add before</label>
+      <label class="chk"><input type="checkbox" id="pat-after" checked> Room to add after</label>
+      <label class="chk" title="The MIRRORED relic makes rows count right to left and bottom to top as well"><input type="checkbox" id="pat-mirror"> I hold the MIRRORED relic</label>
+      <label class="chk" title="Keeps a word only when each letter it still needs starts a tower or harvester your rack can spell now. Each letter is checked on its own."><input type="checkbox" id="pat-can"> Only letters my rack can start</label>
+    </div>
+    <p class="hint" id="pat-help">A building counts as its first letter. Type the letters of the buildings in one row or column, in order, with _ or a space for each empty space between them. A row of three or more that spells a word is a metaword, and every building in it gains half of that word's bonuses.</p>
+  </section>
 
 <!-- Start screen: three ways in -->
 <div class="splash" id="splash" hidden>
@@ -54,7 +68,7 @@
         <a class="btn big ghost" href="#m=l" id="sp-plan">Open the loadout planner</a>
       </section>
     </div>
-    <p class="splash-foot">A screenshot of the game works too: paste it with Ctrl+V or drop it on the page. <a href="rules.html">Rules</a> · <a href="about.html">About and privacy</a></p>
+    <p class="splash-foot">A screenshot of the game works too: paste it with Ctrl+V or drop it on the page. Spelling a word with your buildings? <a href="#m=p">Metaword Finder</a> · <a href="rules.html">Rules</a> · <a href="about.html">About and privacy</a></p>
   </div>
 </div>
 
@@ -239,7 +253,7 @@
 
 <noscript><p style="background:#fff;padding:16px;margin:0">Babble Rack needs JavaScript to search the word list. The <a href="rules.html">rules reference</a> works without it.</p></noscript>
 <script src="config.js"></script>
-<script src="engine.js?v=5"></script>
-<script src="app.js?v=17"></script>
+<script src="engine.js?v=6"></script>
+<script src="app.js?v=18"></script>
 </body>
 </html>

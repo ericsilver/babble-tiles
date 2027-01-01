@@ -12,14 +12,14 @@
 <meta property="og:description" content="Rules reference for Towers of Babble: how words become towers, harvesters and modifiers, stat formulas, the eight difficulty tiers, every level mod with how often it appears, and every quest.">
 <meta property="og:image" content="https://babbletiles.com/og.png">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 <script src="config.js"></script>
 </head>
 <body class="page">
 <header class="top">
   <a class="brand" href="./" aria-label="Babble Rack home"><img src="logo.svg" alt="Babble Rack" width="293" height="34">
   <span class="brand-sub">Unofficial word finder for <b>Towers of Babble</b></span></a>
-  <nav class="links" aria-label="Pages" style="margin-left:auto"><a href="./">Word finder</a><a href="./#m=l">Loadout planner</a><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
+  <nav class="links" aria-label="Pages" style="margin-left:auto"><a href="./">Word finder</a><a href="./#m=l">Loadout planner</a><a href="./#m=p">Metaword finder</a><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
 </header>
 <main class="doc">
 
@@ -34,7 +34,8 @@
 <li><a href="#quests">Quests</a></li><li><a href="#hints">Hints</a></li>
 <li><a href="#mastery">Word mastery</a></li><li><a href="#upgrades">Letter upgrades</a></li>
 <li><a href="#relics">Relics</a></li><li><a href="#seeds">What is fixed and what is drawn</a></li>
-<li><a href="#rack">The rack and its tiles</a></li><li><a href="#cursed">Cursed words</a></li>
+<li><a href="#metawords">Metawords</a></li><li><a href="#rack">The rack and its tiles</a></li>
+<li><a href="#cursed">Cursed words</a></li>
 <li><a href="#sources">Sources and method</a></li>
 </ul>
 
@@ -156,6 +157,10 @@
 <p>The <a href="./">Rack Finder</a> uses these rules under a level's mods. For any level it lists the level's quests, with the answer to its Mystery Word. For a Void level it lists the starting letters and the relic order. On the other tiers it can work out the attempt's seed from your starting letters (a search of about two billion seeds that takes a minute or two in the background). Two seeds deal any given hand, so it shows the first relic offer and the first upgrade cards of each, and the first offer you see tells which is yours.</p>
 
 
+<h2 id="metawords">Metawords</h2>
+<p>A building counts as the first letter of its word. Three or more buildings side by side in one row or one column spell a metaword when those letters, read left to right or top to bottom, make a word in the game's list. The whole line has to be the word: a line that reads BATHS counts as BATHS, and the BATH inside it does not count. An empty space breaks the line.</p>
+<p>Every building in the line gains half of the metaword's bonuses. For a tower or harvester word that is half of what its stats add over a plain building of its kind, and half of its specials. For a modifier word it is half of what the modifier adds. A building can stand in a row and a column at once and gain from both. Talents and relics raise the half, and the MIRRORED relic also reads rows right to left and columns bottom to top.</p>
+<p>The <a href="./#m=p">Metaword Finder</a> takes the letters already in a line, with a gap for each empty space, and lists the words the line can still become.</p>
 <h2 id="rack">The rack and its tiles</h2>
 <p>A level starts with 10 rack slots. Wood buys 2 more slots at a time (50, 100, 200, 400, 540, 729 wood), up to 45. Tiles are drawn by weight, with the chance of a vowel adjusted to keep roughly 40% vowels in hand.</p>
 <div class="scroll"><table><thead><tr><th class=n>Weight</th><th>Letters</th></tr></thead><tbody><tr><td class=n>12</td><td>E</td></tr><tr><td class=n>9</td><td>A I</td></tr><tr><td class=n>8</td><td>O</td></tr><tr><td class=n>6</td><td>N R T</td></tr><tr><td class=n>4</td><td>D L S U</td></tr><tr><td class=n>3</td><td>G</td></tr><tr><td class=n>2</td><td>B C F H M P V W Y</td></tr><tr><td class=n>1</td><td>J K Q X Z</td></tr></tbody></table></div>
@@ -168,7 +173,7 @@
 
 <h2 id="sources">Sources and method</h2>
 <p class="src">Word stats, level tiers, level mods and cursed-word values on this site are read from an installed copy of the game: the word list in <code>units.json</code> and the game's own level and rule code, run offline. The word and starting-building rules in the finder are tested against the game's functions on 284,574 word and level pairs, and the quest filters against the game's quest function on every word in the list. Formulas for attack speed, range, crits, auras and harvesting follow the community guide <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3846138119">Stats and technical info</a> by BadPiggy1024 (build 256), with constants checked against the game where they are exposed. The game is by Everybody House Games: <a href="https://store.steampowered.com/app/4984400/Towers_of_Babble/">Steam store page</a>.</p>
-<p class="src">Hint, mastery, letter-upgrade, relic and draw rules are ported from the game's code and checked against that code run offline; the starting letters were also checked against a running game. Not covered: semantic bonuses, meta-words, high-score bonuses, communal quests and enemy stats. The open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a> by Mootzfeldt covers several of those.</p>
+<p class="src">Hint, mastery, letter-upgrade, relic and draw rules are ported from the game's code and checked against that code run offline; the starting letters were also checked against a running game. The metaword rules are read from the same code and have not been checked in a running game. Not covered: semantic bonuses, high-score bonuses, communal quests and enemy stats. The open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a> by Mootzfeldt covers several of those.</p>
 
 </main>
 <div class="fine"><span>Unofficial fan tool. Not affiliated with or endorsed by Everybody House Games. Towers of Babble belongs to its owners.</span>
