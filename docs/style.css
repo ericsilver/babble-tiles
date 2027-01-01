@@ -407,7 +407,7 @@ body.mode-rack .hud.only-rack, body.mode-meta .hud.only-rack, body.mode-loadout 
   .brand-sub { white-space: normal; font-size: 11.5px; line-height: 1.25; }
   .tabs { margin-left: 0; flex: 1 1 auto; }
   .tabs button { flex: 1; padding: 6px 8px; }
-  .links { margin-left: auto; align-items: center; }
+  .links { margin-left: auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
   /* The rack moves under the header and stays in view while the list scrolls. */
   .hud { order: 1; position: sticky; top: 0; z-index: 15; grid-template-columns: 1fr; border-top: 0; border-bottom: 2px solid #b9b9b9; }
   .hud > div { border-left: 0; padding: 7px 10px; }

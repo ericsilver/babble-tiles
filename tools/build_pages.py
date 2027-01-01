@@ -61,7 +61,7 @@ def page(title, desc, path, body, cls="page"):
 <meta property="og:description" content="{e(desc)}">
 <meta property="og:image" content="{DOMAIN}/og.png">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <script src="config.js"></script>
 </head>
 <body class="{cls}">
