@@ -305,6 +305,42 @@
       .map((c) => c[0]);
   }
 
+  // ---- What the game draws on a building that holds a secret class: ornaments behind its letter ("class regalia",
+  // SuperTowerFX in the game's code). Their colours are those of the building's finish when the finish has a body
+  // colour, and otherwise of each class. The finish rule below is the game's TowerFinish.ComputePreview, cut down
+  // to the body colour: the special with the largest budget among the ones that colour a letter, or for a tower
+  // with none, its strongest plain stat.
+  const FINISH_COST = { damage: 2, attack_speed: 22, range: 6, toughness: 0.167, armor: 3, splash: 12, slow: 0.4, stun: 0.6, poison: 1.3, chain: 10, pierce: 10, crit: 0.25,
+    armor_shred: 2, multishot: 13, knockback: 3, heal_aura: 5, armor_buff_aura: 5, slow_aura: 5, burn_aura: 5, dmg_buff_aura: 6, firerate_buff_aura: 6, harvest_aura: 6 };
+  const BODY_KEYS = ["crit", "poison", "slow", "stun", "heal_aura", "armor_buff_aura", "slow_aura", "burn_aura", "dmg_buff_aura", "firerate_buff_aura", "harvest_aura"];
+  const CLASS_KEY = { "Shady Doctor": "poison", Purgatory: "burn_aura", Thorns: "armor", Artillery: "range", "Chain Lightning": "crit", Shatter: "stun", Dizzy: "slow", Aurabot: "dmg_buff_aura",
+    Sniper: "damage", Specialist: "attack_speed", Immortal: "heal_aura", Clapback: "armor_buff_aura", "Ramping Toxicity": "poison", Freezerburn: "slow_aura", "Main Tank": "burn_aura",
+    Shredder: "armor", Support: "heal_aura", "Heavy Armor": "armor_buff_aura", Speculator: "crit", Weightlifter: "armor" };
+  // The four colour stops of the game's regalia gradient for each colour key.
+  const REGALIA = { damage: ["#FAFF4D", "#FF9711", "#A61A0B", "#E2074B"], attack_speed: ["#E3915A", "#D9232E", "#8D1755", "#CB1ACF"], range: ["#0044FF", "#00E0E0", "#008044", "#FFFFFF"],
+    armor: ["#11111F", "#8CA0B8", "#5B7578", "#172619"], crit: ["#DBCA00", "#FFE030", "#FF4F00", "#CF2814"], poison: ["#00FF39", "#31C300", "#6C8B1E", "#082B02"],
+    slow: ["#C6ECFF", "#20B7E9", "#21574B", "#284D21"], stun: ["#F99BFF", "#9A40FF", "#3E3CD1", "#254A4D"], heal_aura: ["#51CA25", "#7DDBC5", "#FFFFFF", "#5AB26F"],
+    slow_aura: ["#7B8EE2", "#4FA8D8", "#338C82", "#00033C"], burn_aura: ["#FFCB7D", "#FF6952", "#A6355B", "#3F194D"], dmg_buff_aura: ["#A87227", "#FF7870", "#A64750", "#4B214D"],
+    firerate_buff_aura: ["#FF3473", "#F45FD3", "#873E9F", "#1C2449"], armor_buff_aura: ["#E7BCFF", "#B5A6FF", "#6C7DA6", "#0042DD"], harvest_aura: ["#9BDF79", "#B9D54C", "#2B6A00", "#FFEE00"] };
+  /** The colour key of a building's letter in the game, or "" when it keeps its plain colour. */
+  function finishBody(r) {
+    const sig = (b) => Math.max(0, Math.min(1, (b - 12.5) / 112.5));
+    let key = "", best = 0;
+    for (const [name, v] of r.specials || []) { const b = v * (FINISH_COST[name] || 1); if (v > 0 && BODY_KEYS.includes(name) && sig(b) > 0 && b > best) { best = b; key = name; } }
+    if (key || r.kind !== "T") return key;
+    const dev = [2 * (r.damage - 15), 22 * (1 / r.interval - 1), 6 * (r.range - BASE_RANGE), 0.167 * (r.health - 100), 3 * (r.armor - 1)].map((x) => Math.max(0, x));
+    if (Math.max.apply(null, dev) < 12.5) return "";
+    let top = 0;
+    for (const [k, v] of [["damage", sig(dev[0])], ["attack_speed", sig(dev[1])], ["range", sig(dev[2])], ["armor", sig(dev[4])]]) if (v > top) { top = v; key = k; }
+    return key;
+  }
+  /** The ornaments for a word's classes: [{ name, key, stops }], one for each class, or [] when it has none. */
+  function regaliaOf(r) {
+    if (!r.classes || !r.classes.length) return [];
+    const body = finishBody(r);
+    return r.classes.map((name) => { const key = body || CLASS_KEY[name]; return { name, key, stops: REGALIA[key] || REGALIA.damage }; });
+  }
+
   /** Sortable number for a stat on every word (cached). Higher is better; NaN where it does not apply. */
   function column(db, key) {
     if (db.cols.has(key)) return db.cols.get(key);
@@ -797,7 +833,7 @@
 
   const api = {
     PTS, STATS, STAT_KEYS, STAT_LABEL, BIT, CLASSES, DISPLAY_WAVES, BASE_RANGE, KIND_NAME,
-    scrabble, levelScore, cleanWord, parseWords, parseLevels, record, tokens, column, classesOf,
+    scrabble, levelScore, cleanWord, parseWords, parseLevels, record, tokens, column, classesOf, regaliaOf, finishBody, CLASS_KEY, REGALIA,
     critChance, critMult, attackSpeedOf, apsOf, reachOf, harvestCycle, slowPct,
     rulesFrom, hasWordRules, hasStarterRules, wordRuleFail, starterAllowed, builtFail, levelOf, rackOf, search, sortIds,
     QUESTS, QUEST_KEYS, QUEST_LABEL, QBIT, ADJ_BIT, questBitsOf, questSel, questProgress, questRank, questsOf, ensureClassBits,

@@ -224,6 +224,14 @@
     return out.join("");
   }
 
+  /** The letter block of a word. A word that holds a secret class by its own stats carries the ornaments the game
+      draws behind such a building: a ring of spikes that turns for the first class, a hovering ring for a second. */
+  function blkHtml(r, big) {
+    const reg = E.regaliaOf(r);
+    if (!reg.length) return `<span class="blk${big ? " big" : ""}" aria-hidden="true">${r.word.charAt(0)}</span>`;
+    const vars = reg.slice(0, 2).map((g, k) => g.stops.map((c, j) => `--r${k ? "b" : "a"}${j + 1}:${c}`).join(";")).join(";");
+    return `<span class="blk reg${big ? " big" : ""}" style="${vars}" title="Secret class: ${esc(reg.map((g) => g.name).join(", "))}"><i class="rg rg-s"></i>${reg.length > 1 ? '<i class="rg rg-o"></i>' : ""}${r.word.charAt(0)}</span>`;
+  }
   function cardHtml(i, rules, rackSize) {
     const r = E.record(db, i), loadout = S.mode === "loadout";
     const fit = S.mode === "meta" ? E.fitWord(r.word, metaPattern(), patB(), patA(), S.patMirror) : null;
@@ -233,7 +241,7 @@
     const sp = SP && SP.of(r.word);
     const star = S.save && S.save.mastery[r.word] === 7 ? ' <span class="star" title="Mastered">★</span>' : "", own = loadout && S.save && S.save.unlocked.has(r.word) ? ' <span class="own" title="In your collection">owned</span>' : "";
     const card = `<button type="button" class="card ${KIND_CLASS(r)}" data-i="${i}"${i === S.sel ? ' aria-current="true"' : ""}>` +
-      `<span class="blk" aria-hidden="true">${r.word.charAt(0)}</span><span class="w">${fit ? metaWordHtml(r.word, fit) : r.word}${star}${own}</span>${sp ? SP.flag(sp) : ""}<span class="meta">${meta2}</span>` +
+      `${blkHtml(r)}<span class="w">${fit ? metaWordHtml(r.word, fit) : r.word}${star}${own}</span>${sp ? SP.flag(sp) : ""}<span class="meta">${meta2}</span>` +
       `<span class="st">${statBits(r, rules)}</span></button>`;
     if (loadout || fit) return card;
     return `<div class="cardw">${card}<button type="button" class="rm" data-rm="${i}" title="Take the letters of ${r.word.toUpperCase()} off the rack, as if you had played it">Remove these letters</button></div>`;
@@ -404,7 +412,7 @@
     $("d-title").textContent = r.kind === "T" ? (r.cursed ? "Cursed tower" : "Tower") : r.kind === "H" ? "Harvester" : "Modifier";
     let h = `<div class="${kc}"><div class="d-head"><div><h3 class="d-word"${r.length > 10 ? ' style="font-size:19px"' : ""}>${r.word}</h3>` +
       `<p class="d-kind">${esc(r.cursed ? "cursed tower" : r.kindName)} · ${r.length} letters · ${r.points} letter points · strength ${fmt(r.budget, 1)}</p></div>` +
-      `<span class="blk big" aria-hidden="true">${r.word.charAt(0)}</span>${SP && SP.of(r.word) ? SP.flag(SP.of(r.word), "big") : ""}</div>`;
+      `${blkHtml(r, true)}${SP && SP.of(r.word) ? SP.flag(SP.of(r.word), "big") : ""}</div>`;
     h += sponsorHtml(r, "top") || sponsorHtml(r, "offer");
     if (S.mode === "meta") h += metaDetailHtml(r);
     if (r.kind === "T") {
@@ -435,7 +443,11 @@
       h += "</div>";
     }
     if (r.cursed) h += `<div class="d-sec"><h3>Cursed word</h3><p>Built as a tower with plain stats and a Curse. Each cursed tower also rolls one random penalty when built:</p><ul class="mods">${meta.curseEffects.map((x) => `<li class="info">${esc(x)}</li>`).join("")}</ul></div>`;
-    if (r.classes && r.classes.length) h += `<div class="d-sec"><h3>Secret classes met by its own stats</h3>${r.classes.map((c) => `<span class="cls" title="${esc(E.CLASSES.find((x) => x[0] === c)[3])}">${esc(c)}</span>`).join("")}<p>${esc(E.CLASSES.find((x) => x[0] === r.classes[0])[3])}</p></div>`;
+    if (r.classes && r.classes.length) {
+      const need = (c) => c[2].map(([k, v]) => (k === "harvest_interval" ? `a harvest every ${fmt(v)}s or less` : `${(E.STAT_LABEL[k] || k.replace(/_/g, " ")).toLowerCase()} ${fmt(v)}+`)).join(" and ");
+      h += `<div class="d-sec d-cls"><h3>Secret ${r.classes.length === 1 ? "class" : "classes"} met by its own stats</h3>` + r.classes.map((name) => { const c = E.CLASSES.find((x) => x[0] === name); return `<p><span class="cls">${esc(name)}</span> ${esc(c[3])} <small>Needs ${esc(need(c))}.</small></p>`; }).join("") +
+        `<p class="hint">The game draws ornaments behind the letter of a building that holds a class, as shown beside the word. It tests a building's final stats, so modifiers, upgrades and relics can add classes this word does not have alone.</p></div>`;
+    }
     const ups = [...new Set(r.word)].filter((ch) => S.tint[ch] || (S.link && S.link.letters && S.link.letters[ch.toUpperCase()]));
     if (ups.length) {
       // With the game link the upgrades are known exactly: add up what this word's tiles bring.
