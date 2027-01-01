@@ -1,8 +1,9 @@
 // Checks the Semantic Bonus look-up (docs/semantic.js with docs/data/sem-*).
 //   node tools/test_semantic.js [--game "<...>\Towers of Babble"] [--sample 400]
-// Without the game installed only the site's own files are checked. With it, the pairings of a sample of buildings
-// are worked out a second way, straight from the game's resources.assets and in the game's own arithmetic, and
-// compared. The pairs the game has recorded in this computer's save file, if any, must all come out as pairs.
+// The site's own files are always checked. Where tools\extract\extract.ps1 has run, the shares the game's own code
+// gives (SemanticBuffs.Fraction, run offline by SimDump for a sample of buildings) are compared with the site's.
+// With the game installed, the pairings of another sample are also worked out a second way, straight from the game's
+// resources.assets, and the pairs the game has recorded in this computer's save file, if any, must come out as pairs.
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os");
 const root = path.dirname(__dirname), data = path.join(root, "docs", "data");
@@ -44,6 +45,32 @@ say([1, 50, 51, 100, 150, 151, 0].map((r) => SEM.fractionOf(r, 150).toFixed(3)).
   say(pairingOf("zzzz").size === 0 && SEM.pairing(M, pairs, "soup", null).size === named.length, "a building with no vector pairs only by name");
 }
 
+// ---- the game's own code: SemanticBuffs.Fraction run offline by tools/extract/SimDump.cs for a sample of buildings
+{
+  const file = path.join(root, "build", "check", "sem_fraction.tsv");
+  if (!fs.existsSync(file)) console.log("     (no build/check/sem_fraction.tsv: run tools\\extract\\extract.ps1 to compare with the game's own code)");
+  else {
+    let hosts = 0, same = 0, within = 0, wrong = 0, entries = 0, edge = 0, other = 0; const bad = [];
+    for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+      if (!line || line[0] === "#") continue;
+      const p = line.split("\t"), h = p[0], game = new Map(p.slice(1).filter(Boolean).map((x) => { const k = x.indexOf("="); return [x.slice(0, k), +x.slice(k + 1)]; }));
+      const mine = pairingOf(h); hosts++;
+      for (const w of new Set([...game.keys(), ...mine.keys()])) {
+        const i = db.index.get(w);
+        if ((i === undefined || db.kind[i] < 2) && !M.index.has(w)) continue;      // a named pair with a word the site does not list as a modifier
+        const g = game.get(w) || 0, e = mine.get(w) || { fraction: 0, low: 0, high: 0 };
+        entries++;
+        if (e.low === 0 && e.high > 0) { edge++; if (Math.abs(g - e.fraction) > 1e-6) other++; }
+        if (Math.abs(g - e.fraction) < 1e-6) same++;
+        else if (g >= e.low - 1e-6 && g <= e.high + 1e-6) within++;
+        else { wrong++; if (bad.length < 5) bad.push(`${h}+${w}: game ${g.toFixed(3)}, site ${e.fraction.toFixed(3)} (${e.low.toFixed(3)} to ${e.high.toFixed(3)})`); }
+      }
+    }
+    say(wrong === 0 && hosts > 100, `the game's own SemanticBuffs.Fraction, run offline for ${hosts} buildings: ${same.toLocaleString("en-US")} of ${entries.toLocaleString("en-US")} shares the same, and ${within.toLocaleString("en-US")} tied with another modifier and inside the range given for the tie` +
+      (bad.length ? "\n     " + bad.join("\n     ") : ""));
+    console.log(`     (${edge} of those are tied for a last place; run under .NET the game's code put ${other} of them on the other side of the cut from this site. The game runs under Unity's Mono, which may order a tie another way.)`);
+  }
+}
 // ---- fetching: a building's vectors as a byte range, on servers that send ranges and on servers that do not
 async function fetching() {
   const files = { "sem-mods.bin": modsFile, "sem-pairs.txt": fs.readFileSync(path.join(data, "sem-pairs.txt")), "sem-hosts.bin": hostsFile };

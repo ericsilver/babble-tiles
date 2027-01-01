@@ -1,5 +1,5 @@
 # Rebuilds build/extract and build/check from an installed copy of Towers of Babble by running the
-# game's own level, curse, rule, quest, draw, relic, upgrade, hint and mastery code offline. The game folder is only read. Windows only: it uses
+# game's own level, curse, rule, quest, draw, relic, upgrade, hint, mastery and semantic-bonus code offline. The game folder is only read. Windows only: it uses
 # the C# compiler that ships with the .NET Framework. Run from the repository root after a game update:
 #
 #   powershell -ExecutionPolicy Bypass -File tools\extract\extract.ps1 [-Game "<...>\Towers of Babble"]
@@ -36,7 +36,7 @@ python (Join-Path $root 'tools\make_check_lists.py') --game $Game --levels (Join
 if ($LASTEXITCODE) { throw 'make_check_lists failed' }
 & "$managed\RuleCheck.exe" $managed (Join-Path $chk 'levels.txt') (Join-Path $chk 'words.txt') $chk; if ($LASTEXITCODE) { throw 'RuleCheck failed' }
 & "$managed\QuestDump.exe" $managed $sa (Join-Path $chk 'allwords.txt') $ext $chk; if ($LASTEXITCODE) { throw 'QuestDump failed' }
-# Draw, relic, upgrade, hint and mastery vectors for tools\test_sim.js; also writes docs\data\sim.json and mastery.txt
+# Draw, relic, upgrade, hint and mastery vectors for tools\test_sim.js, and semantic-bonus shares for tools\test_semantic.js; also writes docs\data\sim.json and mastery.txt
 & "$managed\SimDump.exe" $managed $data $root; if ($LASTEXITCODE) { throw 'SimDump failed' }
 # The companion program for the page's Game tab, where its source is present (it is kept out of the public repository)
 $link = Join-Path $root 'tools\link\BabbleLink.cs'

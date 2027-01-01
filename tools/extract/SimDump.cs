@@ -6,15 +6,17 @@
 //   SimDump.exe <managedDir> <gameDataDir> <repoRoot> [section ...]
 //     managedDir   build\managed (copies of the game's managed DLLs, as made by extract.ps1)
 //     gameDataDir  ...\Towers of Babble\TowersOfBabble_Data
-//     sections     data random seeds decks hands draws offers cards tags hints apply quests goals   (default: all)
+//     sections     data random seeds decks hands draws offers cards tags hints apply quests goals sem   (default: all)
 //   -> <repoRoot>\build\check\sim_*.tsv     vectors read by tools\test_sim.js
+//   -> <repoRoot>\build\check\sem_fraction.tsv   the game's semantic bonus for a sample of buildings, read by tools\test_semantic.js
 //   -> <repoRoot>\docs\data\sim.json        relic list, costs, buff table, exact curse chances
 //   -> <repoRoot>\docs\data\mastery.txt     the three mastery goal levels of every level word
 //
 // What cannot run outside Unity is set up here instead of by the game's loaders, from the same files:
 //   UnitDatabase.Load (JsonUtility, streamingAssetsPath)  -> units.json parsed here, same adjustments
 //   Balance.EnsureLoaded                                  -> balance.json parsed here
-//   SemanticDB.Load (Resources)                           -> "semantic_vectors" cut out of resources.assets
+//   SemanticDB.Load (Resources)                           -> "semantic_vectors" and "semantic_vectors_bare" cut out of resources.assets
+//   SemanticBuffs.EnsurePairs (Resources)                 -> "semantic_pairs" cut out of resources.assets, split as the game splits it
 //   CursedWords                                           -> cursed_words.txt
 // Three places in the game's code cannot be compiled or run by .NET Framework. They are changed in the
 // copy of the assembly held in memory (PatchAssembly); the file on disk is not touched.
@@ -244,8 +246,8 @@ static class SimDump
         if (at < 0) throw new Exception("GameController..cctor has changed; ProfilerMarker not found");
         for (int k = 0; k < 15; k++) b[at + k] = 0;
         // Talents.Ensure, WordMastery.Ensure, PlayerRank.Ensure and CommunalTalents.Ensure read the save file with String.Split(char, StringSplitOptions),
-        // which .NET Framework lacks, so the methods cannot even be compiled here. Their data is set by this program before any
-        // call (the early-return path of each), so each becomes a bare "ret".
+        // which .NET Framework lacks, so the methods cannot even be compiled here. SemanticBuffs.EnsurePairs reads its text asset the same way.
+        // Their data is set by this program before any call (the early-return path of each), so each becomes a bare "ret".
         // OpenCards and ApplyCard end with "Time.timeScale = x". A method that calls a native Unity method directly cannot be
         // compiled outside Unity, so that last statement (ldc.r4 x; call) is blanked in both.
         foreach (string m in new[] { "OpenCards", "ApplyCard" })
@@ -264,11 +266,12 @@ static class SimDump
         if (len < 6 || b[il] != 0x16 || b[il + 4] != 0x28) throw new Exception("Quests::MapSupply has changed");
         for (int k = 0; k < len; k++) b[il + k] = 0;                                                               // the rest: nops, so the IL still decodes
         b[il] = 0x7E; Array.Copy(BitConverter.GetBytes(meta.FieldToken("SticksAndStones.Sim.Relics", "ScorchedStacks")), 0, b, il + 1, 4); b[il + 5] = 0x2A; b[il + len - 1] = 0x2A;
-        foreach (string t in new[] { "SticksAndStones.Meta.Talents", "SticksAndStones.Meta.WordMastery", "SticksAndStones.Meta.PlayerRank", "SticksAndStones.Meta.CommunalTalents" })
+        foreach (string tm in new[] { "SticksAndStones.Meta.Talents Ensure", "SticksAndStones.Meta.WordMastery Ensure", "SticksAndStones.Meta.PlayerRank Ensure", "SticksAndStones.Meta.CommunalTalents Ensure", "SticksAndStones.Sim.SemanticBuffs EnsurePairs" })
         {
-            il = meta.Il(t, "Ensure", out len);
+            string t = tm.Split(' ')[0], mn = tm.Split(' ')[1];
+            il = meta.Il(t, mn, out len);
             bool guard = b[il] == 0x7E && (b[il + 7] == 0x2A || b[il + 8] == 0x2A);   // ldsfld <data>; (brfalse.s | ldc.i4.0; blt.s); ret
-            if (!guard) throw new Exception(t + "::Ensure has changed");
+            if (!guard) throw new Exception(t + "::" + mn + " has changed");
             b[il] = 0x2A; for (int k = 1; k < 5; k++) b[il + k] = 0;     // ret, then nops where the field token was, so the IL still decodes
         }
     }
@@ -360,6 +363,7 @@ static class SimDump
         if (on("apply")) Apply();
         if (on("quests")) Quests();
         if (on("goals")) Goals();
+        if (on("sem")) Semantic();
         return 0;
     }
 
@@ -1168,6 +1172,87 @@ static class SimDump
         File.WriteAllText(Path.Combine(docsData, "mastery.txt"), doc.ToString(), new UTF8Encoding(false));
         Console.WriteLine("goals: " + site.Count + " level words in " + sw.Elapsed.TotalSeconds.ToString("0") + " s; " + missing + " not masterable, " + holes + " empty goal slots, " + unknown + " goal levels not in the site's list; " +
                           checkedSerial + " words checked against GoalsFor; docs/data/mastery.txt " + doc.Length + " bytes");
+    }
+    // ---------------------------------------------------------------- semantic bonus: the game's own SemanticBuffs, for a sample of buildings
+    /// <summary>The bytes of a text asset in resources.assets: its name (length, bytes, padding to four), then its contents (length, bytes).</summary>
+    static byte[] Asset(byte[] res, string name, Func<byte[], int, bool> looksRight)
+    {
+        byte[] nm = Encoding.ASCII.GetBytes(name);
+        for (int i = 4; i + nm.Length + 16 < res.Length; i++)
+        {
+            if (res[i] != nm[0] || BitConverter.ToInt32(res, i - 4) != nm.Length) continue;
+            bool ok = true; for (int k = 0; k < nm.Length && ok; k++) ok = res[i + k] == nm[k];
+            if (!ok) continue;
+            int p0 = (i + nm.Length + 3) & ~3, n = BitConverter.ToInt32(res, p0);
+            if (n <= 0 || p0 + 4 + n > res.Length || !looksRight(res, p0 + 4)) continue;
+            byte[] outb = new byte[n]; Buffer.BlockCopy(res, p0 + 4, outb, 0, n); return outb;
+        }
+        throw new Exception(name + " not found in resources.assets");
+    }
+    /// <summary>SemanticDB.VectorSet.Load, from the asset's bytes.</summary>
+    static object VectorSetOf(byte[] b)
+    {
+        bool v2 = b[3] == (byte)'2'; int pos = 4, count = BitConverter.ToInt32(b, pos), dims = BitConverter.ToInt32(b, pos + 4); pos += 8;
+        object vs = Activator.CreateInstance(vsT, true);
+        string[] words = new string[count]; sbyte[] q = new sbyte[count * dims]; byte[] flags = v2 ? new byte[count] : null; var index = new Dictionary<string, int>(count);
+        for (int i = 0; i < count; i++)
+        {
+            int len = b[pos++]; words[i] = Encoding.UTF8.GetString(b, pos, len); pos += len;
+            if (v2) flags[i] = b[pos++];
+            Buffer.BlockCopy(b, pos, q, i * dims, dims); pos += dims;
+            index[words[i]] = i;
+        }
+        Set(vsT, vs, "_words", words); Set(vsT, vs, "_q", q); Set(vsT, vs, "_flags", flags); Set(vsT, vs, "_index", index); Set(vsT, vs, "_count", count); Set(vsT, vs, "_dims", dims);
+        return vs;
+    }
+    static void Semantic()
+    {
+        byte[] res = File.ReadAllBytes(Path.Combine(dataDir, "resources.assets"));
+        Func<byte[], int, bool> ssv = (r, at) => r[at] == (byte)'S' && r[at + 1] == (byte)'S' && r[at + 2] == (byte)'V';
+        Set(semT, null, "_main", VectorSetOf(Asset(res, "semantic_vectors", ssv)));
+        Set(semT, null, "<Bare>k__BackingField", VectorSetOf(Asset(res, "semantic_vectors_bare", ssv)));
+        // SemanticBuffs.EnsurePairs: lines of "building<TAB>modifier modifier ...", split on '\n', the modifiers trimmed and split on ' '
+        Type sbT = T("Sim.SemanticBuffs");
+        var pairs = new Dictionary<string, HashSet<string>>();
+        foreach (string line in Encoding.UTF8.GetString(Asset(res, "semantic_pairs", (r, at) => true)).Split('\n'))
+        {
+            int t = line.IndexOf('\t');
+            if (t > 0) pairs[line.Substring(0, t)] = new HashSet<string>(line.Substring(t + 1).Trim().Split(' '));
+        }
+        Set(sbT, null, "_pairs", pairs);
+        Set(sbT, null, "_rowsQ", null); Set(sbT, null, "_rowsA", null); Set(sbT, null, "_bareQ", null); Set(sbT, null, "_bareA", null);
+        Call(Mi(sbT, "Reset"), null);
+        MethodInfo fraction = Mi(sbT, "Fraction"), hostFor = Mi(sbT, "HostFor");
+        Type hostT = sbT.GetNestedType("Host", F), winT = sbT.GetNestedType("Win", F);
+        // A sample of the site's buildings: the game's own example and every 293rd tower and harvester of words.txt.
+        var hosts = new List<string> { "soup", "artillery", "chicken" };
+        int seen = 0;
+        for (int i = 0; i < siteWords.Length; i++) if (char.ToUpperInvariant(siteKinds[i]) == 'T' || char.ToUpperInvariant(siteKinds[i]) == 'H') { if (seen++ % 293 == 0) hosts.Add(siteWords[i]); }
+        int nPairs = 0, nHosts = 0;
+        using (var w = Open("sem_fraction.tsv"))
+        {
+            w.WriteLine("#building\tmodifier=share of the bonus (SemanticBuffs.Fraction), for every modifier with a share above zero");
+            foreach (string h in hosts.Distinct())
+            {
+                // Every modifier the game could give a share to: those on its four ranked lists for this building, and its named pairs.
+                var mods = new SortedSet<string>(StringComparer.Ordinal);
+                object host = Call(hostFor, null, h);
+                if (host != null) foreach (string f in new[] { "q", "a", "bq", "ba" })
+                {
+                    object win = Get(hostT, host, f);
+                    if (win != null) foreach (string m in ((Dictionary<string, int>)Get(winT, win, "rank")).Keys) mods.Add(m);
+                }
+                HashSet<string> named; if (pairs.TryGetValue(h, out named)) foreach (string m in named) mods.Add(m);
+                var cells = new List<string>();
+                foreach (string m in mods)
+                {
+                    float fr = (float)Call(fraction, null, h, m);
+                    if (fr > 0f) { cells.Add(m + "=" + fr.ToString("R", Inv)); nPairs++; }
+                }
+                w.WriteLine(h + "\t" + string.Join("\t", cells)); nHosts++;
+            }
+        }
+        Console.WriteLine("sem: " + nHosts + " buildings, " + nPairs + " pairs with a share of the semantic bonus");
     }
     static string B36(int v) { const string d = "0123456789abcdefghijklmnopqrstuvwxyz"; if (v == 0) return "0"; var sb = new StringBuilder(); while (v > 0) { sb.Insert(0, d[v % 36]); v /= 36; } return sb.ToString(); }
 }
