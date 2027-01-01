@@ -79,7 +79,7 @@ The game adds 10 damage and 1.32 range to every tower when it loads `units.json`
 
 The site is the `docs/` folder of this repository, deployed by GitHub Pages from the default branch. `tools/site.json` holds the address it is served at and whether search engines may list it; `tools/set_domain.py` writes that address into the pages:
 
-    python tools\set_domain.py https://babblerack.com --index --cname babblerack.com
+    python tools\set_domain.py https://babbletiles.com --index --cname babbletiles.com
 
 That command sets the canonical and share-image addresses, removes the `noindex` tag, writes `docs/CNAME` and regenerates the text pages and sitemap. Until a domain is set the site is served under the account's main Pages domain and is marked `noindex`.
 
