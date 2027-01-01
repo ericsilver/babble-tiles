@@ -10,6 +10,13 @@
   const SLOTS_BY_RANK = [1, 1, 2, 3, 3, 3, 4, 5, 5];
   const KIND_CLASS = (r) => (r.cursed ? "k-C" : "k-" + r.kind);
   const FIRST_STATS = ["damage", "attack_speed", "range", "toughness", "armor", "splash", "slow", "poison", "heal_aura", "burn_aura"];
+  // The Rack Finder and the Metaword Finder list towers, harvesters and modifiers in a column each, and a filter that
+  // touches one kind only sits at the top of that kind's column. These are the stat chips a column shows before
+  // More stats is pressed; a column with few stats shows them all.
+  const COL_FIRST = { T: ["damage", "attack_speed", "range", "toughness", "armor", "crit", "splash", "slow"], M: ["damage", "attack_speed", "range", "toughness", "armor", "harvest_amount", "harvest_speed", "slow"] };
+  const COL_MANY = { T: "towers", H: "harvesters", M: "modifiers" };
+  const COL_LABEL = { T: { attack_speed: "Atk Spd" }, H: { harvest_amount: "Amount", harvest_speed: "Speed" }, M: { attack_speed: "Atk Spd" } };      // shorter names where the column says the rest
+  const kindCol = (i) => (db.kind[i] === 0 ? "T" : db.kind[i] === 1 ? "H" : "M");
 
   let db = null, levels = null, meta = null;
   const SP = window.BabbleSponsors || null;      // sponsored words (sponsors.js); a flag is decoration and never changes results
@@ -21,6 +28,9 @@
     quests: [], questAll: false, questKeep: true, adjacent: false, side: "rules",
     rackBase: null, plan: null, tint: {}, save: null, onlyOwned: false,
     pat: "", patShown: "", patBefore: true, patAfter: true, patMaxB: 0, patMaxA: 0, patMirror: false, patCan: false,      // Metaword Finder: the letters placed, and its options (patMax 0 is no limit)
+    colStats: { T: new Set(), H: new Set(), M: new Set() }, colMore: { T: false, H: false, M: false }, colSort: { T: "", H: "", M: "" },      // the stat chips of each column
+    questOnly: "",                                   // one quest the list is limited to, while it is pressed
+    sem: { text: "", hosts: [], only: true },        // Semantic bonus: the buildings named in the Modifiers column, and whether other modifiers are hidden
   };
   /** The chosen quests as engine keys, most wanted first ("letter:x" for a use-this-letter quest). */
   const questKeys = () => S.quests.slice();
@@ -66,10 +76,23 @@
   // ------------------------------------------------------------------------------------------
   let last = { ids: new Int32Array(0), blocked: 0 };
   /** Is anything narrowing the rack's words besides the level and the hand-set restrictions? */
-  function filtersActive() {
-    return !(S.kinds.T && S.kinds.H && S.kinds.M) || Object.values(S.res).some(Boolean) || S.stats.size > 0 || !!(S.starts || S.ends || S.contains) ||
-      S.minLen > 3 || (S.maxLen > 0 && S.maxLen < 15) || S.adjacent || S.useAll || (S.quests.length > 0 && S.questKeep);
+  function filtersActive() { return filterCount() > 0; }
+  /** How many filters are on, for the Reset filters button. The planner and the two finders keep their stat filters apart. */
+  function filterCount() {
+    const loadout = S.mode === "loadout";
+    let n = (loadout ? !(S.kinds.T && S.kinds.H) : !(S.kinds.T && S.kinds.H && S.kinds.M)) ? 1 : 0;
+    n += Object.values(S.res).filter(Boolean).length + (S.starts ? 1 : 0) + (S.ends ? 1 : 0) + (S.contains ? 1 : 0);
+    n += (S.minLen > 3 ? 1 : 0) + (S.maxLen > 0 && S.maxLen < 15 ? 1 : 0) + (S.adjacent ? 1 : 0);
+    if (loadout) n += S.stats.size + (S.tiers.some((x) => !x) ? 1 : 0);
+    else n += S.colStats.T.size + S.colStats.H.size + S.colStats.M.size + (S.useAll && S.mode === "rack" ? 1 : 0) + (S.questOnly ? 1 : 0) + (semFiltering() ? 1 : 0);
+    if (!S.questOnly || loadout) n += S.quests.length > 0 && S.questKeep ? 1 : 0;
+    return n;
   }
+  /** Does one column have a filter of its own on? */
+  const colFiltered = (k) => S.colStats[k].size > 0 || (k === "H" && Object.values(S.res).some(Boolean)) || (k === "M" && semFiltering());
+  /** A column stays in view while a filter of its own has emptied it, so that the filter can be undone there, and the Modifiers column
+      while its bonus box is being used, so that the box does not leave with the column half way through a word. */
+  const colKept = (k) => colFiltered(k) || (k === "M" && (!!S.sem.text || document.activeElement === $("sem-in")));
   const manualActive = () => { const m = S.manual; return !!(m.minLen > 3 || m.minPts > 0 || m.valN > 0 || m.double || m.start || m.end || m.letter || m.ufirst || m.ulen || m.umod); };
   /** How many words the tiles spell with the filters off: restrictions kept, then without the hand-set ones, then with nothing applied. */
   function looseCounts() {
@@ -81,15 +104,23 @@
     let kinds = (S.kinds.T ? "T" : "") + (S.kinds.H ? "H" : "") + (!loadout && S.kinds.M ? "QA" : "");
     if (!kinds) kinds = loadout ? "TH" : "THQA";
     const q = {
-      kinds, stats: [...S.stats], res: Object.keys(S.res).filter((c) => S.res[c]).join(""),
+      kinds, res: Object.keys(S.res).filter((c) => S.res[c]).join(""),
       starts: S.starts, ends: S.ends, contains: S.contains, minLen: S.minLen, maxLen: S.maxLen,
       rules, sort: S.sort === "alpha" ? "alpha" : S.sort, dir: S.sort === "alpha" ? 1 : -1,
       quests: questKeys(), questAll: S.questAll, questKeep: S.questKeep, adjacent: S.adjacent,
     };
-    if (S.mode === "meta") return metaSearch(q);
-    if (loadout) Object.assign(q, { levelsOnly: true, tiers: S.tiers, applyStarterRules: true });
-    else Object.assign(q, { rack: S.rack, useAll: S.useAll, applyWordRules: S.hideBlocked, built: builtWords() });
-    return E.search(db, q);
+    if (loadout) q.stats = [...S.stats];
+    else {
+      q.statsBy = { T: [...S.colStats.T], H: [...S.colStats.H], M: [...S.colStats.M] };
+      // A quest that is pressed stands alone: only the words that move it are listed, whatever the other quests say.
+      if (S.questOnly) Object.assign(q, { quests: [S.questOnly], questAll: false, questKeep: true });
+    }
+    let res;
+    if (S.mode === "meta") res = metaSearch(q);
+    else if (loadout) res = E.search(db, Object.assign(q, { levelsOnly: true, tiers: S.tiers, applyStarterRules: true }));
+    else res = E.search(db, Object.assign(q, { rack: S.rack, useAll: S.useAll, applyWordRules: S.hideBlocked, built: builtWords() }));
+    if (!loadout && semFiltering()) { const best = semNow(); if (best) res.ids = res.ids.filter((i) => db.kind[i] < 2 || best.has(i)); }
+    return res;
   }
 
   // ------------------------------------------------------------------------------------------
@@ -119,9 +150,9 @@
     return need;
   }
   function metaSearch(q) {
-    Object.assign(q, metaOpts(), { quests: [], questAll: false });
+    Object.assign(q, metaOpts());
     const byAdds = S.sort === "adds";
-    if (byAdds || q.sort === "quests") q.sort = "budget";
+    if (byAdds) q.sort = "budget";
     const res = E.search(db, q);
     if (S.patCan && metaStarts) res.ids = res.ids.filter((i) => { const f = E.fitWord(db.words[i], q.pattern, q.patStart, q.patEnd, q.patMirror); return metaNeeds(db.words[i], f).every((c) => metaStarts[c]); });
     if (byAdds) {
@@ -209,11 +240,12 @@
     }
     for (const [name, v] of r.specials) out.push(`<span class="sp">${E.STAT_LABEL[name].toUpperCase()} ${fmt(v)}</span>`);
     if (!out.length) out.push("<span>plain stats</span>");
-    S.quests.forEach((k, at) => {
+    questsShown().forEach((k, at) => {
       if (isLetterQuest(k)) { const c = db.counts[r.i * 26 + k.charCodeAt(7) - 97]; if (c) out.push(`<span class="qb" title="Quest ${at + 1}">${c} × ${k.charAt(7).toUpperCase()}</span>`); }
       else if (isWordQuest(k)) { if (k.slice(5) === r.word) out.push(`<span class="qb" title="Quest ${at + 1}">the quest's word</span>`); }
       else if (db.qmask[r.i] & E.QBIT[k]) out.push(`<span class="qb" title="Quest ${at + 1}">${esc(questLabel(k))}</span>`);
     });
+    if ((r.kind === "Q" || r.kind === "A") && S.mode !== "loadout") { const best = semNow(); for (const x of (best && best.get(r.i)) || []) out.push(semBadge(x)); }
     const up = upgradedIn(r.word);
     if (up) out.push(`<span class="upb" title="Tiles of letters you have upgraded with crystal">${up} upgraded</span>`);
     if (rules && rules.immune && (db.smask[r.i] & rules.immune)) out.push(`<span class="warn">enemies immune</span>`);
@@ -251,13 +283,13 @@
   function render() {
     if (!db) return;
     const loadout = S.mode === "loadout", rules = rulesNow();
-    const out = $("out"), status = $("status");
-    renderPlan();
+    const out = $("out"), status = $("status"), cols = $("cols");
+    renderPlan(); paintReset();
     const metaMode = S.mode === "meta";
     if (metaMode && !metaPattern().len) {
       last = { ids: new Int32Array(0), blocked: 0 };
       for (const k of "THM") $("n-" + k).textContent = "0";
-      status.textContent = "";
+      status.textContent = ""; cols.hidden = true;
       out.innerHTML = metaEmptyHtml();
       return;
     }
@@ -265,7 +297,7 @@
     if (!loadout && !metaMode && !E.rackOf(S.rack).size) {
       last = { ids: new Int32Array(0), blocked: 0 };
       for (const k of "THM") $("n-" + k).textContent = "0";
-      status.textContent = "";
+      status.textContent = ""; cols.hidden = true;
       out.innerHTML = `<div class="empty"><h2>No tiles yet</h2>
         <p><b>Type your letters</b> and they appear on the rack below${canShare() ? ", or <b>share your rack</b> and the page reads your tiles and the level from the game's window as you play" : ""}. A screenshot of the game works too: paste it with Ctrl+V or drop it on the page.</p>
         <div class="jump">${canShare() ? `<button type="button" class="btn" data-act="share">Share your rack</button>` : ""}<button type="button" class="btn ghost" data-focus="rack">Type your letters</button><button type="button" class="btn ghost" data-act="planner">Loadout planner</button></div>
@@ -278,6 +310,7 @@
     if (loadout && S.onlyOwned && S.save) last.ids = last.ids.filter((i) => S.save.unlocked.has(db.words[i]));
     const ids = last.ids, rackSize = loadout ? 0 : E.rackOf(S.rack).size;
     if (loadout) {
+      cols.hidden = true;
       const n = ids.length, show = Math.min(n, S.shown.L);
       status.innerHTML = `<b>${n.toLocaleString("en-US")}</b> collectible ${n === 1 ? "building" : "buildings"}` +
         (last.blocked ? `, ${last.blocked.toLocaleString("en-US")} more ruled out by the starting-building restrictions` : "") + ".";
@@ -290,27 +323,53 @@
       return;
     }
     const groups = { T: [], H: [], M: [] };
-    for (let k = 0; k < ids.length; k++) { const kd = db.kind[ids[k]]; groups[kd === 0 ? "T" : kd === 1 ? "H" : "M"].push(ids[k]); }
+    for (let k = 0; k < ids.length; k++) groups[kindCol(ids[k])].push(ids[k]);
     for (const k of "THM") $("n-" + k).textContent = groups[k].length.toLocaleString("en-US");
     if (metaMode) status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word fits" : "words fit"} <b>${esc(patText())}</b>${roomText()}. ` +
       (metaPattern().fixed ? "Grey letters are placed and underlined letters are still to build" : "No letter is placed yet, so every letter is still to build") +
-      (metaStarts ? "; a red one starts no building your rack can spell now." : ".");
+      (metaStarts ? "; a red one starts no building your rack can spell now." : ".") + questOnlyHtml();
     else status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word" : "words"} from <b>${esc(S.rack.toUpperCase())}</b>` +
-      (last.blocked ? `. ${last.blocked.toLocaleString("en-US")} more are refused by the level's rules.` : ".");
-    if (!ids.length) { out.innerHTML = metaMode ? metaNoneHtml() : noWordsHtml(); return; }
-    const names = { T: "Towers", H: "Harvesters", M: "Modifiers" };
-    let h = sponsorRow(ids) + '<div class="cols">';
+      (last.blocked ? `. ${last.blocked.toLocaleString("en-US")} more are refused by the level's rules.` : ".") + questOnlyHtml();
+    const best = semNow();
+    orderColumns(groups, best);
+    paintSem(groups.M, best);
+    const anyKind = S.kinds.T || S.kinds.H || S.kinds.M;      // with every kind switched off the search lists them all, as before
+    const live = [..."THM"].filter((k) => (S.kinds[k] || !anyKind) && (groups[k].length || colKept(k)));
+    out.innerHTML = ids.length ? sponsorRow(ids) : metaMode ? metaNoneHtml() : noWordsHtml();
+    cols.hidden = !live.length;
     for (const k of "THM") {
-      const g = groups[k];
-      if (!g.length) continue;
+      const g = groups[k], on = live.includes(k), none = $("cz-" + k);
+      $("col-" + k).hidden = !on;
+      if (!on) { $("cards-" + k).innerHTML = ""; continue; }
+      $("cn-" + k).textContent = g.length.toLocaleString("en-US");
+      $("cb-" + k).textContent = colBy(k, best);
       const show = Math.min(g.length, S.shown[k]);
-      h += `<section class="col k-${k}"><h3>${names[k]} <small>${g.length.toLocaleString("en-US")}</small></h3><div class="cards">`;
+      let h = "";
       for (let j = 0; j < show; j++) h += cardHtml(g[j], rules, rackSize);
-      h += "</div>";
       if (show < g.length) h += `<button type="button" class="btn ghost showmore" data-more="${k}">Show ${Math.min(PAGE * 2, g.length - show)} more</button>`;
-      h += "</section>";
+      $("cards-" + k).innerHTML = h;
+      none.hidden = g.length > 0;
+      if (!g.length) none.innerHTML = colFiltered(k) ? `No ${COL_MANY[k]} pass the filters of this column. <button type="button" class="more" data-colclear="${k}">Clear them</button>` : `No ${COL_MANY[k]} to list.`;
     }
-    out.innerHTML = h + "</div>";
+  }
+  /** The order inside each column. While the list is in its plain order by strength, a stat chip pressed in a column puts
+      that column in the stat's order. Buildings named for the semantic bonus put the modifiers that fit them first and keep
+      the list's own order among them (strength, quests moved, or fewest to build), unless the player chose another Sort. */
+  function orderColumns(groups, best) {
+    for (const k of "THM") if (colSorted(k) && groups[k].length > 1) groups[k] = Array.from(E.sortIds(db, Int32Array.from(groups[k]), S.colSort[k], -1));
+    if (best && fitFirst()) { const f = (i) => { const a = best.get(i); return a ? Math.max(a[0].fraction, a[0].high / 2) : -1; }; groups.M.sort((x, y) => f(y) - f(x)); }
+  }
+  const colSorted = (k) => !!S.colSort[k] && S.sort === "budget";
+  /** Modifiers that fit a named building lead their column unless the player picked an order of their own. */
+  const fitFirst = () => (S.sort === "budget" || S.sort === "adds" || S.sort === "quests") && !colSorted("M");
+  function colBy(k, best) {
+    if (colSorted(k)) return "by " + E.STAT_LABEL[S.colSort[k]].toLowerCase();
+    if (k === "M" && best && fitFirst() && !semFiltering()) return "those that fit first";
+    return "";
+  }
+  /** After the count: the one quest the list is limited to, with the way back. */
+  function questOnlyHtml() {
+    return S.questOnly ? ` Only the words for the quest <b>${esc(questLabel(S.questOnly).toUpperCase())}</b>. <button type="button" class="more" data-act="quest-all">List all words</button>` : "";
   }
 
   /** Nothing to list: say what is in the way and how many words there would be without it. */
@@ -462,8 +521,10 @@
       }
       h += `<div class="d-sec"><h3>Upgraded letters in this word</h3>${ups.map((ch) => `<p class="sp-line"><b>${ch.toUpperCase()}</b> ${esc(upgradeText(ch))}</p>`).join("")}${total}</div>`;
     }
+    h += semDetailHtml(r);
     const qs = E.questsOf(db, S.sel).filter((k) => k !== "class");
-    if (qs.length) h += `<div class="d-sec"><h3>Quests this word counts toward</h3>${qs.map((k) => `<span class="cls" title="${esc(questTip(k))}">${esc(questLabel(k))}</span>`).join("")}</div>`;
+    if (qs.length) h += `<div class="d-sec"><h3>Quests this word counts toward</h3>${qs.map((k) => (S.mode === "loadout" ? `<span class="cls" title="${esc(questTip(k))}">${esc(questLabel(k))}</span>` :
+      `<button type="button" class="cls qpick" data-qonly="${k}" aria-pressed="${S.questOnly === k}" title="${esc(questTip(k))} Press to list only the words for this quest.">${esc(questLabel(k))}</button>`)).join("")}</div>`;
     h += masteryHtml(r);
     if (r.isLevel) h += `<div class="d-sec"><h3>Level Preview</h3><p>Clear the level ${r.word.toUpperCase()} to add this building to your collection.</p>${levelHtml(E.levelOf(db, levels, S.sel), true)}</div>`;
     else if (r.kind === "Q" || r.kind === "A") h += `<div class="d-sec"><p>Modifiers are not levels. Attach one to a building; a building holds two.</p></div>`;
@@ -477,6 +538,147 @@
     h += `<a class="btn ghost" style="text-decoration:none" href="https://en.wiktionary.org/wiki/${r.word}" target="_blank" rel="noopener">Definition</a></div></div>`;
     body.innerHTML = h;
     $("detail").classList.add("open");
+  }
+
+  // ------------------------------------------------------------------------------------------
+  // Semantic bonus. A modifier whose word fits its building's word gives the building up to +50% damage, or harvest
+  // on a harvester. semantic.js ranks the modifiers for a building the way the game's code does. Its data is fetched
+  // when a building is first named: the modifiers' vectors (1.4 MB) and the named pairs (0.4 MB) once, then 128
+  // bytes for each building.
+  // ------------------------------------------------------------------------------------------
+  const SEM = window.BabbleSemantic || null;
+  const sem = { loader: null, ranks: new Map(), wait: new Set(), error: "", best: null, bestKey: "", timer: 0, played: [] };      // played: buildings taken off the rack with Remove these letters
+  function semFiltering() { return S.sem.only && S.sem.hosts.length > 0 && S.mode !== "loadout"; }
+  /** The buildings named in the Modifiers column: the words typed there that are towers or harvesters, eight at most. */
+  function semParse() {
+    const hosts = [];
+    if (db) for (const w of S.sem.text.toLowerCase().split(/[^a-z]+/)) { const i = w ? db.index.get(w) : undefined; if (i !== undefined && db.kind[i] < 2 && !hosts.includes(w)) hosts.push(w); }
+    S.sem.hosts = hosts.slice(0, 8);
+  }
+  /** What was typed in the box. The search waits for a pause in the typing, so that half a word is not looked up. */
+  function setSem(text, now) {
+    S.sem.text = String(text || "").toUpperCase().replace(/[^A-Z]+/g, " ").trim().slice(0, 80);
+    clearTimeout(sem.timer); sem.timer = 0;
+    const go = () => {
+      const had = S.sem.hosts.length;
+      sem.timer = 0; semParse(); sem.error = ""; sem.best = null; S.shown.M = PAGE;
+      if (!had && S.sem.hosts.length) S.sem.only = true;      // a building named afresh starts out as a filter
+      update(); refreshSemDetail();
+    };
+    if (now) go(); else sem.timer = setTimeout(go, 350);
+  }
+  /** The modifiers that fit one building: a Map from semantic.js, or null while its data is on the way (the page is drawn again when it lands). */
+  function semOf(word) {
+    if (sem.ranks.has(word)) return sem.ranks.get(word);
+    const i = db.index.get(word);
+    if (!SEM || sem.wait.has(word) || sem.error || i === undefined || db.kind[i] > 1) return null;
+    sem.wait.add(word);
+    if (!sem.loader) sem.loader = SEM.loader("data/", CFG.dataVersion);
+    sem.loader.load().then((st) => {
+      const rows = SEM.hostRows(db);
+      if (st.M.hosts !== db.semHosts) throw new Error("mismatch");
+      return sem.loader.vec(rows[i]).then((hv) => { sem.ranks.set(word, SEM.pairing(st.M, st.pairs, word, hv)); });
+    }).catch((e) => {
+      // Said only while the word is still wanted: a building typed and replaced since is no longer anyone's concern.
+      if (S.sem.hosts.includes(word) || (S.sel >= 0 && db.words[S.sel] === word)) sem.error = e && e.message === "mismatch" ? "The pairing data does not match this word list. Reload the page." : "The pairing data did not load. Check the connection and try again.";
+    }).then(() => { sem.wait.delete(word); sem.best = null; update(); refreshSemDetail(); });
+    return null;
+  }
+  /** Redraw the semantic-bonus part of the open details in place: the rest of the panel, and whether it is open, stay as they are. */
+  function refreshSemDetail() {
+    const box = document.querySelector("#d-body .d-sem");
+    if (!box || S.sel < 0 || !db) return;
+    const h = semDetailHtml(E.record(db, S.sel));
+    if (h) box.outerHTML = h; else box.remove();
+  }
+  /** What the modifiers give the buildings named: Map(word index -> [{ host, fraction, low, high, via }], the largest first).
+      Null with no building named, and while the data is on the way. */
+  function semNow() {
+    const hosts = S.sem.hosts;
+    if (!SEM || !db || !hosts.length || S.mode === "loadout") return null;
+    const key = hosts.join(" ");
+    if (sem.best && sem.bestKey === key) return sem.best;
+    const maps = hosts.map(semOf);
+    if (maps.some((m) => !m)) return null;
+    const out = new Map();
+    hosts.forEach((host, k) => {
+      for (const [w, e] of maps[k]) {
+        const i = db.index.get(w);
+        if (e.high <= 0 || i === undefined || db.kind[i] < 2) continue;
+        let a = out.get(i); if (!a) out.set(i, (a = []));
+        a.push({ host, fraction: e.fraction, low: e.low, high: e.high, via: e.via });
+      }
+    });
+    for (const a of out.values()) a.sort((x, y) => (y.fraction - x.fraction) || (y.high - x.high));
+    sem.best = out; sem.bestKey = key;
+    return out;
+  }
+  const semWhat = (host) => (db.kind[db.index.get(host)] === 1 ? "harvest amount" : "damage");
+  /** "+50%" for a share of the bonus. A word tied for a last place carries a question mark: the game may leave it off its list. */
+  function semPct(x) { const p = SEM.percentOf(x.fraction); return p ? `+${p}%${x.low === 0 ? "?" : ""}` : `+${SEM.percentOf(x.high)}%?`; }
+  function semTip(x, host) {
+    const H = host.toUpperCase(), what = semWhat(host);
+    return x.low === 0 ? `Tied for the last place on the game's list for ${H}: the game gives +${SEM.percentOf(x.high)}% ${what} or nothing.` : `Semantic bonus: +${SEM.percentOf(x.fraction)}% ${what} for ${H}.`;
+  }
+  function semBadge(x) { return `<span class="semb" title="${esc(semTip(x, x.host))}">${semPct(x)} ${db.kind[db.index.get(x.host)] === 1 ? "HARVEST" : "DMG"} · ${esc(x.host.toUpperCase())}</span>`; }
+  /** The Modifiers column's own row for the bonus: what was typed, and what came of it. */
+  function paintSem(mods, best) {
+    const inp = $("sem-in"), only = $("sem-only"), note = $("sem-note");
+    if (!SEM) { inp.closest(".colf-row").hidden = true; note.hidden = true; return; }
+    if (document.activeElement !== inp) inp.value = S.sem.text;
+    only.hidden = !S.sem.hosts.length; only.setAttribute("aria-pressed", S.sem.only ? "true" : "false");
+    const typed = S.sem.text.toLowerCase().split(/[^a-z]+/).filter(Boolean), odd = typed.find((w) => !S.sem.hosts.includes(w));
+    // Buildings the page already knows of, one press away: those the game link reports, those played from this rack, the loadout, and the words listed as built.
+    const st = S.link && S.link.st, linked = st && st.game === "level" ? ((st.board && st.board.buildings) || []).map((b) => b.word).concat((st.level && st.level.loadout) || []).map((w) => String(w || "").toLowerCase()) : [];
+    const known = [...new Set([...linked, ...sem.played, ...S.loadout, ...builtWords()])].filter((w) => { const i = db.index.get(w); return i !== undefined && db.kind[i] < 2 && !S.sem.hosts.includes(w); }).slice(0, 6);
+    const sug = $("sem-sug"); sug.hidden = !known.length || S.sem.hosts.length >= 8;
+    sug.innerHTML = known.length ? `<span class="lab">Yours</span>` + known.map((w) => `<button type="button" class="chip" data-semadd="${w}" title="Name ${w.toUpperCase()} as a building you have">+ ${w.toUpperCase()}</button>`).join("") : "";
+    let t;
+    if (!typed.length) t = "Name a building you have. A modifier that fits its word adds up to +50% damage, or harvest.";
+    else if (!S.sem.hosts.length) t = db.index.has(odd) ? `${odd.toUpperCase()} is a modifier. Name the tower or harvester it would go on.` : `${odd.toUpperCase()} is not in the game's word list.`;
+    else if (!best) t = sem.error || "Loading the game's pairing data.";
+    else {
+      const n = mods.filter((i) => best.has(i)).length, names = S.sem.hosts.map((h) => h.toUpperCase()).join(", ");
+      t = `${n.toLocaleString("en-US")} of the modifiers ${S.mode === "meta" ? "listed" : "your tiles spell"} ${n === 1 ? "fits" : "fit"} ${names}` +
+        (S.sem.hosts.length === 1 ? `, of the ${best.size.toLocaleString("en-US")} in the game that do.` : ".") + (odd ? ` ${odd.toUpperCase()} is not a tower or harvester.` : "");
+    }
+    note.textContent = t;
+    // One press from a named building to the whole list of modifiers that fit it, in its details.
+    if (best && S.sem.hosts.length) note.insertAdjacentHTML("beforeend", " " + S.sem.hosts.map((h) => `<button type="button" class="more" data-i="${db.index.get(h)}" title="Every modifier that fits ${h.toUpperCase()}, in its details">All for ${h.toUpperCase()}</button>`).join(" "));
+  }
+  /** In a word's details: for a building, the modifiers that fit it; for a modifier, what it gives the buildings named. */
+  function semDetailHtml(r) {
+    if (!SEM) return "";
+    const hint = `<p class="hint">A modifier gives its semantic bonus to the first building it is placed on each round. The Poetic relic makes the bonus four times as large.</p>`;
+    if (r.kind === "Q" || r.kind === "A") {
+      if (S.mode === "loadout") return "";
+      if (!S.sem.hosts.length) return `<div class="d-sec d-sem"><h3>Semantic bonus</h3><p>On a building whose word it fits, a modifier also gives +30% to +50% damage, or harvest amount on a harvester. Name your building in the Modifiers column to see whether this one fits it.</p></div>`;
+      const best = semNow();
+      if (!best) return `<div class="d-sec d-sem"><h3>Semantic bonus</h3><p class="hint">${esc(sem.error || "Loading the game's pairing data.")}</p></div>`;
+      const mine = best.get(r.i) || [];
+      return `<div class="d-sec d-sem"><h3>Semantic bonus</h3>` + S.sem.hosts.map((host) => {
+        const x = mine.find((y) => y.host === host);
+        return `<p class="sp-line">${x ? `<b class="semt">${semPct(x)} ${semWhat(host)}</b> on ${host.toUpperCase()}.${x.low === 0 ? " " + esc(semTip(x, host)) : ""}` : `No semantic bonus on ${host.toUpperCase()}.`}</p>`;
+      }).join("") + hint + `</div>`;
+    }
+    const W = r.word.toUpperCase(), what = r.kind === "H" ? "harvest amount" : "damage", p = sem.ranks.get(r.word);
+    let h = `<div class="d-sec d-sem"><h3>Semantic bonus</h3>`;
+    if (!p) return h + `<p>A modifier whose word fits ${W} gives it up to +50% ${what}.</p>` + (sem.wait.has(r.word) ? `<p class="hint">Loading the game's pairing data.</p>` :
+      `${sem.error ? `<p class="hint">${esc(sem.error)}</p>` : ""}<p><button type="button" class="btn ghost small" data-act="sem-show">${sem.error ? "Try again" : "Show the modifiers that fit"}</button></p>`) + `</div>`;
+    const all = [];
+    for (const [w, e] of p) { const i = db.index.get(w); if (e.high > 0 && i !== undefined && db.kind[i] >= 2) all.push({ w, i, e }); }
+    all.sort((a, b) => (b.e.fraction - a.e.fraction) || (a.w < b.w ? -1 : 1));
+    const full = all.filter((x) => x.e.fraction === 1), part = all.filter((x) => x.e.fraction > 0 && x.e.fraction < 1), tied = all.filter((x) => x.e.low === 0);
+    const link = (x, pct) => `<button type="button" class="wlink" data-i="${x.i}">${x.w.toUpperCase()}</button>${pct ? `<small>${semPct(x.e)}</small>` : ""}`;
+    h += `<p><b>${(full.length + part.length).toLocaleString("en-US")}</b> modifiers fit ${W}: ${full.length.toLocaleString("en-US")} give it the full +50% ${what} and ${part.length.toLocaleString("en-US")} give +30% to +49%.</p>`;
+    if (S.mode !== "loadout" && E.rackOf(S.rack).size) {
+      const can = new Set(E.search(db, { rack: S.rack, kinds: "QA", rules: rulesNow(), applyWordRules: S.hideBlocked, built: builtWords() }).ids), mine = all.filter((x) => can.has(x.i));
+      h += mine.length ? `<p class="semw"><span class="lab2">Your tiles spell ${mine.length} of them</span>${mine.map((x) => link(x, true)).join(" ")}</p>` : `<p>Your tiles spell none of them now.</p>`;
+    }
+    h += `<details class="semall"><summary>All ${full.length.toLocaleString("en-US")} at +50%</summary><p class="semw">${full.map((x) => link(x)).join(" ")}</p></details>`;
+    if (part.length) h += `<details class="semall"><summary>The ${part.length.toLocaleString("en-US")} at +30% to +49%</summary><p class="semw">${part.map((x) => link(x, true)).join(" ")}</p></details>`;
+    if (tied.length) h += `<p class="hint">Tied for a last place on one of the game's lists, so the game may count ${tied.length === 1 ? "it" : "them"} or not: ${tied.map((x) => x.w.toUpperCase()).join(", ")}.</p>`;
+    return h + `<p><button type="button" class="btn ghost small" data-act="sem-use">List these in the Modifiers column</button></p>` + hint + `</div>`;
   }
 
   /** The sponsored words among the results, in the order the results are in, as one row above the columns.
@@ -573,6 +775,13 @@
     return info.key === "letter" ? (q.letter ? "letter:" + String(q.letter).toLowerCase() : "") : info.key;
   }
   const open = { fixed: false, quests: false, seed: false };
+  /** A quest's title as something to press: it limits the list to the words for that quest. A quest that no word moves stays plain text,
+      except the one that asks for a metaword, which opens the Metaword Finder on rows long enough. */
+  function questPick(key, html, metaQuest) {
+    if (key) return `<button type="button" class="qpick" data-qonly="${esc(key)}" aria-pressed="${S.questOnly === key}" title="List only the words for this quest">${html}</button>`;
+    if (metaQuest) return `<button type="button" class="qpick" data-qmeta="1" title="Open the Metaword Finder on rows of 8 or more letters">${html}</button>`;
+    return html;
+  }
   let levelQuestsNow = null;
   /** The quests a level gives. They follow from its name, so they are the same on every attempt. */
   function questsHtml(lv) {
@@ -583,14 +792,15 @@
     try { q = SIM.levelQuests({ levelWord: lv.word, difficulty: lv.tier, mods: SIM.modsFromTexts(lv.mods, lv.word) }); } catch (e) { return ""; }
     if (!q.major && !q.minors.length) return "";
     levelQuestsNow = q;
+    const title = (x) => questPick(gameQuestKey(x), esc(gameQuestTitle(x)), x.kind === 30);
     const hold = q.majorIf.map((x) => `<li class="major"><span>${esc(gameQuestTitle(x))} <small>major, if the map holds that much ${esc(x.resource)}</small></span></li>`).join("");
-    const major = q.major ? `<li class="major"><span>${esc(gameQuestTitle(q.major))} <small>major${q.majorIf.length ? ", otherwise" : ""}</small></span></li>` : "";
-    const minors = q.minors.map((m) => `<li><span>${esc(gameQuestTitle(m))}</span><b>+${esc(String(m.reward).toLowerCase())}</b>${m.kind === 28 && m.word ? `<span class="answer">answer <b>${esc(m.word.toUpperCase())}</b></span>` : ""}</li>`).join("");
+    const major = q.major ? `<li class="major"><span>${title(q.major)} <small>major${q.majorIf.length ? ", otherwise" : ""}</small></span></li>` : "";
+    const minors = q.minors.map((m) => `<li><span>${title(m)}</span><b>+${esc(String(m.reward).toLowerCase())}</b>${m.kind === 28 && m.word ? `<span class="answer">answer <b>${esc(m.word.toUpperCase())}</b></span>` : ""}</li>`).join("");
     const showing = new Set(q.minors.map((m) => m.kind)), later = q.order.filter((k) => !showing.has(k)).slice(0, 6).map((k) => meta.quests.list.find((x) => x.id === k)).filter(Boolean);
     return `<details class="fixed" data-open="quests"${open.quests ? " open" : ""}><summary>Quests on this level</summary><ul class="glist">${hold}${major}${minors}</ul>` +
       (later.length ? `<p class="gline"><span class="lab2">Minor quests after these, in order</span>${later.map((x) => `<span class="relic" title="${esc(x.tip)}">${esc(x.title.replace("MAKE '<WORD>'", "MAKE A NAMED WORD"))}</span>`).join("")}</p>` : "") +
       `<p><button type="button" class="btn ghost small" data-act="use-level-quests">Put these in my quests</button></p>` +
-      `<p class="hint">A level's quests follow from its name, so every attempt gets the same ones, the Mystery Word included. Quests appear from rank 4.</p></details>`;
+      `<p class="hint">Press a quest to list only the words for it. A level's quests follow from its name, so every attempt gets the same ones, the Mystery Word included. Quests appear from rank 4.</p></details>`;
   }
   /**
    * The attempt's seed, worked out from the starting letters (tiers below Void). The seed decides the relic offers and the
@@ -685,6 +895,7 @@
       const r = E.rulesFrom(lv.mods);
       if (rack && (r.uniqueTowerFirst || r.uniqueTowerLen || r.uniqueModLen)) h += `<p class="hint">List the words you have built under Restrictions so the unique-letter and unique-length rules can be checked.</p>`;
       if (!rack && r.loadoutLimit) h += `<p class="hint">This level lets you bring ${r.loadoutLimit} starting buildings.</p>`;
+      if (rack && SEM && lv.mods.some((m) => /^Towers without a semantic bonus/.test(m.text))) h += `<p class="hint">Name a tower in the Modifiers column (+50% bonus with) to list the modifiers that give it a semantic bonus.</p>`;
     }
     if (lv.mods && lv.tier === 7) h += fixedHtml(lv);
     if (lv.mods && S.mode !== "loadout") h += questsHtml(lv) + seedHtml(lv);
@@ -766,6 +977,7 @@
   function removeWord(i) {
     const w = db.words[i], r = rulesNow();
     if (S.rackBase === null) S.rackBase = S.rack;
+    if (db.kind[i] < 2) sem.played = [w].concat(sem.played.filter((x) => x !== w)).slice(0, 6);      // a building now on the map: offered in the Modifiers column
     if (r.uniqueTowerFirst || r.uniqueTowerLen || r.uniqueModLen) { const b = $("r-built"); b.value = (b.value.trim() + " " + w.toUpperCase()).trim(); readManual(); }
     setRack(E.removeLetters(S.rack, w), { keepBase: true });
   }
@@ -816,15 +1028,37 @@
   // ------------------------------------------------------------------------------------------
   // Controls
   // ------------------------------------------------------------------------------------------
+  let kindStats = null;
+  /** The stats some word of one kind has, in the order its column lists them: a harvester's own stats first. */
+  function colStatKeys(c) {
+    if (!db) return [];
+    if (!kindStats) {
+      const m = { T: 0, H: 0, M: 0 };
+      for (let i = 0; i < db.n; i++) m[kindCol(i)] |= db.smask[i];
+      kindStats = {};
+      for (const k of "THM") kindStats[k] = E.STAT_KEYS.filter((x) => m[k] & E.BIT[x]);
+      kindStats.H.sort((a, b) => (/harvest/.test(b) ? 1 : 0) - (/harvest/.test(a) ? 1 : 0));
+    }
+    return kindStats[c];
+  }
   function chip(label, cls, attrs, on) { return `<button type="button" class="chip ${cls}" ${attrs} aria-pressed="${on ? "true" : "false"}">${esc(label)}</button>`; }
   function renderChips() {
     const loadout = S.mode === "loadout";
     $("kinds").innerHTML = chip("Tower", "k-T", 'data-kind="T"', S.kinds.T) + chip("Harvester", "k-H", 'data-kind="H"', S.kinds.H) + (loadout ? "" : chip("Modifier", "k-M", 'data-kind="M"', S.kinds.M));
-    $("res").innerHTML = chip("Wood", "r-w", 'data-res="w"', S.res.w) + chip("Ore", "r-o", 'data-res="o"', S.res.o) + chip("Crystal", "r-c", 'data-res="c"', S.res.c);
+    // The planner lists both kinds of building together, so its resource and stat chips are in the bar. The two finders keep them in the columns.
+    const res = chip("Wood", "r-w", 'data-res="w"', S.res.w) + chip("Ore", "r-o", 'data-res="o"', S.res.o) + chip("Crystal", "r-c", 'data-res="c"', S.res.c);
+    $("res").innerHTML = loadout ? res : ""; $("res-H").innerHTML = loadout ? "" : res;
     const keys = S.allStats ? E.STAT_KEYS : E.STAT_KEYS.filter((k) => FIRST_STATS.includes(k) || S.stats.has(k));
-    $("stats").innerHTML = keys.map((k) => chip(E.STAT_LABEL[k], "", `data-stat="${k}"`, S.stats.has(k))).join("");
+    $("stats").innerHTML = loadout ? keys.map((k) => chip(E.STAT_LABEL[k], "", `data-stat="${k}"`, S.stats.has(k))).join("") : "";
     $("stats-more").textContent = S.allStats ? "Fewer stats" : "More stats";
     $("stats-more").setAttribute("aria-expanded", S.allStats);
+    for (const c of "THM") {
+      const all = colStatKeys(c), first = COL_FIRST[c], shown = !first || S.colMore[c] ? all : all.filter((k) => first.includes(k) || S.colStats[c].has(k));
+      $("cs-" + c).innerHTML = loadout ? "" : shown.map((k) => chip(COL_LABEL[c][k] || E.STAT_LABEL[k], "", `data-stat="${k}" data-col="${c}"`, S.colStats[c].has(k))).join("");
+      const more = document.querySelector(`[data-morestats="${c}"]`);
+      more.hidden = !first || all.length <= first.length;
+      more.textContent = S.colMore[c] ? "Fewer stats" : "More stats"; more.setAttribute("aria-expanded", S.colMore[c]);
+    }
     $("f-adj").setAttribute("aria-pressed", S.adjacent ? "true" : "false");
     renderQuests();
     if (meta) $("tiers").innerHTML = meta.tiers.map((t, k) => `<button type="button" class="chip tier" style="--tc:var(${TIER_COLOR[k]})" data-tier="${k}" aria-pressed="${S.tiers[k] ? "true" : "false"}" title="${t.levels.toLocaleString("en-US")} levels, rank ${k} needed">${esc(t.name)}</button>`).join("");
@@ -903,17 +1137,42 @@
   function renderQuests() {
     if (!meta) return;
     const n = S.quests.length;
-    $("q-mine").innerHTML = S.quests.map((k, at) => `<li><span class="qn">${at + 1}</span><span class="qt" title="${esc(questTip(k))}">${esc(questLabel(k))}</span>` +
+    $("q-mine").innerHTML = S.quests.map((k, at) => `<li><span class="qn">${at + 1}</span>` +
+      `<button type="button" class="qt" data-qonly="${esc(k)}" aria-pressed="${S.questOnly === k}" title="${esc(questTip(k))} Press to list only the words for this quest.">${esc(questLabel(k))}</button>` +
       `<button type="button" data-qup="${at}" aria-label="Move ${esc(questLabel(k))} up"${at ? "" : " disabled"}>&#9650;</button>` +
       `<button type="button" data-qdown="${at}" aria-label="Move ${esc(questLabel(k))} down"${at < n - 1 ? "" : " disabled"}>&#9660;</button>` +
-      `<button type="button" data-qdel="${at}" aria-label="Remove ${esc(questLabel(k))}">&times;</button></li>`).join("");
-    $("q-none").hidden = n > 0; $("q-opts").hidden = n < 2;
+      `<button type="button" class="qx" data-qdel="${at}" aria-label="Remove ${esc(questLabel(k))}" title="Remove this quest">&#10005;</button></li>`).join("");
+    $("q-none").hidden = n > 0; $("q-how").hidden = n === 0; $("q-opts").hidden = n < 2;
+    // The same quests above the list, in both finders: press one to list only its words, X to remove it.
+    const shown = questsShown();
+    $("qchips").innerHTML = shown.length ? shown.map((k) => `<span class="qchip"><button type="button" class="qc-l" data-qonly="${esc(k)}" aria-pressed="${S.questOnly === k}" title="${esc(questTip(k))} Press to list only the words for this quest.">${esc(questLabel(k))}</button>` +
+      `<button type="button" class="qc-x" data-qrm="${esc(k)}" aria-label="Remove the quest ${esc(questLabel(k))}" title="Remove this quest">&#10005;</button></span>`).join("") : `<span class="qnone">none picked</span>`;
     $("st-qn").textContent = n ? String(n) : "";
     $("q-add").innerHTML = QUEST_GROUPS.map(([name, keys]) => `<div class="qgrp"><span class="lab">${name}</span>${keys.map((k) =>
       `<button type="button" class="chip q" data-quest="${k}" aria-pressed="${S.quests.includes(k) ? "true" : "false"}" title="${esc(questTip(k))}">${esc(questLabel(k))}</button>`).join("")}</div>`).join("");
     for (const b of $("q-mode").children) b.setAttribute("aria-pressed", (b.dataset.v === "all") === S.questAll ? "true" : "false");
+    for (const b of document.querySelectorAll("[data-qonly]")) b.setAttribute("aria-pressed", b.dataset.qonly === S.questOnly ? "true" : "false");      // the level's list, the Game tab and a word's details show it too
     $("q-keep").checked = S.questKeep;
     renderDef();
+  }
+  /** The quests that mark the cards: the player's own, and a pressed one that is not among them (one pressed in the level's list, say). */
+  const questsShown = () => (S.questOnly && !S.quests.includes(S.questOnly) ? S.quests.concat(S.questOnly) : S.quests);
+  /** Press a quest to list only the words for it; press it again for every word. */
+  function setQuestOnly(key) {
+    S.questOnly = S.questOnly === key ? "" : key;
+    questsChanged();
+  }
+  function removeQuest(key) {
+    const at = S.quests.indexOf(key);
+    if (at >= 0) S.quests.splice(at, 1);
+    if (S.questOnly === key) S.questOnly = "";
+    questsChanged();
+  }
+  /** Bring the Quests tab into view (on a narrow screen it is folded away). */
+  function openQuests() {
+    setSide("quests");
+    $("level").classList.add("open"); $("lv-toggle").setAttribute("aria-expanded", "true");
+    $("side-quests").scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
   function setSide(side) {
     S.side = side === "quests" || (side === "game" && !$("st-game").hidden) ? side : "rules";
@@ -922,14 +1181,14 @@
   }
   function renderSort() {
     const opts = [["budget", "Strength"], ["length", "Length"], ["points", "Letter points"], ["alpha", "A to Z"], ["dps", "Tower DPS"], ["rate", "Harvest rate"], ["quests", "Quests moved"]];
-    if (S.mode === "meta") opts.splice(0, opts.length, ["adds", "Fewest to build"], ["budget", "Strength"], ["points", "Letter points"], ["alpha", "A to Z"], ["dps", "Tower DPS"], ["rate", "Harvest rate"]);
+    if (S.mode === "meta") opts.splice(0, opts.length, ["adds", "Fewest to build"], ["budget", "Strength"], ["points", "Letter points"], ["alpha", "A to Z"], ["dps", "Tower DPS"], ["rate", "Harvest rate"], ["quests", "Quests moved"]);
     $("sort").innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("") +
       `<optgroup label="By stat">${E.STATS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</optgroup>`;
     $("sort").value = S.sort;
   }
   /** A quest was picked or dropped: sort by quests moved while any is chosen, and back to strength after. */
   function questsChanged() {
-    const any = S.quests.length > 0;
+    const any = S.quests.length > 0 || !!S.questOnly;
     if (any && S.sort === "budget") S.sort = "quests";
     if (!any && S.sort === "quests") S.sort = "budget";
     $("sort").value = S.sort; S.shown.L = PAGE * 2;
@@ -959,6 +1218,8 @@
   /** Every filter off. The player's quests stay listed and go on deciding the order; they stop hiding words. */
   function resetFilters() {
     S.kinds = { T: true, H: true, M: true }; S.res = {}; S.stats = new Set(); S.starts = S.ends = S.contains = ""; S.minLen = S.maxLen = 0;
+    for (const c of "THM") { S.colStats[c].clear(); S.colSort[c] = ""; S.shown[c] = PAGE; }
+    S.questOnly = ""; S.sem.only = false;      // the buildings named for the semantic bonus stay, and go on marking the modifiers that fit
     S.sort = S.mode === "meta" ? "adds" : S.quests.length ? "quests" : "budget"; S.tiers = [1, 1, 1, 1, 1, 1, 1, 1]; S.rank = 8;
     S.questAll = false; S.questKeep = false; S.adjacent = false; S.useAll = false;
     for (const id of ["f-starts", "f-ends", "f-contains", "f-min", "f-max"]) $(id).value = "";
@@ -966,6 +1227,13 @@
     renderChips(); update();
   }
   function clearRestrictions() { $("r-clear").click(); }
+  /** The Reset filters button says how many filters are on, and stands out while any is. */
+  function paintReset() {
+    const n = filterCount(), b = $("reset");
+    b.textContent = n ? `Reset filters (${n})` : "Reset filters";
+    b.classList.toggle("on", n > 0);
+    b.title = n ? `Turn off the ${n === 1 ? "filter" : n + " filters"} that ${n === 1 ? "is" : "are"} on` : "No filter is on";
+  }
   function readManual() {
     const seg = (id) => { const b = $(id).querySelector('[aria-pressed="true"]'); return b ? b.dataset.v : ""; };
     S.manual = {
@@ -999,6 +1267,8 @@
       if (S.questAll) p.set("qa", "1");
       if (!S.questKeep) p.set("qk", "0");
       if (S.adjacent) p.set("dd", "1");
+      if (S.questOnly) p.set("qo", S.questOnly);
+      if (S.sem.hosts.length) { p.set("sb", S.sem.hosts.join(".")); if (!S.sem.only) p.set("so", "0"); }
       const h = p.toString();
       history.replaceState(null, "", h ? "#" + h : location.pathname + location.search);
     }, 250);
@@ -1017,7 +1287,11 @@
     const ql = E.cleanWord(p.get("ql")).charAt(0);          // links made before quests could be ordered
     if (ql && !S.quests.includes("letter:" + ql)) S.quests.push("letter:" + ql);
     S.questAll = p.get("qa") === "1"; S.questKeep = p.get("qk") !== "0"; S.adjacent = p.get("dd") === "1";
-    if (S.quests.length) S.sort = "quests";
+    const qo = p.get("qo") || "";
+    S.questOnly = E.QUEST_KEYS.includes(qo) || isLetterQuest(qo) || isWordQuest(qo) ? qo : "";
+    if (S.quests.length || S.questOnly) S.sort = "quests";
+    S.sem.text = (p.get("sb") || "").split(".").map(E.cleanWord).filter(Boolean).slice(0, 8).join(" ").toUpperCase(); S.sem.only = p.get("so") !== "0";
+    semParse();
     S.want = E.cleanWord(p.get("w"));                        // w=word opens that word's details (links from the sponsors page)
   }
 
@@ -1049,7 +1323,8 @@
     if (!db) return;
     S.mode = "rack"; S.rack = ""; S.rackBase = null; S.level = ""; S.loadout = []; S.tiers = [1, 1, 1, 1, 1, 1, 1, 1];
     if (S.sort === "quests") S.sort = "budget";
-    loadHash();
+    loadHash(); sem.error = "";
+    if (location.hash.slice(1)) hideSplash();      // a link that carries something opens on it, not on the start screen
     $("sort").value = S.sort;
     S.loadout = S.loadout.filter((w) => db.index.has(w) && db.isLevel[db.index.get(w)]);
     if (S.level && !(db.index.has(S.level) && db.isLevel[db.index.get(S.level)])) S.level = "";
@@ -1245,6 +1520,12 @@
     note(msg || "");
   }
 
+  /** A quest pressed where quests are listed. The one that asks for a metaword opens the Metaword Finder on rows long enough for it. */
+  function pressQuest(b) {
+    if (b.dataset.qmeta) { if (S.mode !== "meta") setMode("meta"); if (S.questOnly !== "w8p") setQuestOnly("w8p"); return; }
+    if (S.mode === "loadout") setMode("rack");
+    setQuestOnly(b.dataset.qonly);
+  }
   function wire() {
     document.querySelector(".tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { setMode(b.dataset.mode); if (S.mode === "meta") $("pat").focus(); } });
     // rack: the tiles are the text field. A field kept out of sight holds the letters so that phones show a keyboard.
@@ -1320,12 +1601,31 @@
       if (!b) return;
       if (b.dataset.kind) { S.kinds[b.dataset.kind] = !S.kinds[b.dataset.kind]; renderChips(); update(); }
       else if (b.dataset.res) { S.res[b.dataset.res] = !S.res[b.dataset.res]; renderChips(); update(); }
-      else if (b.dataset.stat) {
+      else if (b.dataset.stat && b.dataset.col) {
+        // A stat chip in a column: that kind of word must have the stat, and the column goes into the stat's order.
+        const k = b.dataset.stat, c = b.dataset.col, set = S.colStats[c];
+        if (set.has(k)) { set.delete(k); if (S.colSort[c] === k) S.colSort[c] = [...set].pop() || ""; }
+        else { set.add(k); S.colSort[c] = k; }
+        S.shown[c] = PAGE; renderChips(); update();
+      } else if (b.dataset.stat) {
         const k = b.dataset.stat;
         if (S.stats.has(k)) { S.stats.delete(k); if (S.sort === k) S.sort = "budget"; }
         else { S.stats.add(k); if (S.sort === "budget" || E.STAT_KEYS.includes(S.sort)) S.sort = k; }
         $("sort").value = S.sort; renderChips(); update();
-      } else if (b.dataset.tier) { S.tiers[+b.dataset.tier] = S.tiers[+b.dataset.tier] ? 0 : 1; S.shown.L = PAGE * 2; renderChips(); update(); }
+      }
+      else if (b.dataset.morestats) { const c = b.dataset.morestats; S.colMore[c] = !S.colMore[c]; renderChips(); }
+      else if (b.dataset.colclear) {
+        const c = b.dataset.colclear;
+        S.colStats[c].clear(); S.colSort[c] = ""; if (c === "H") S.res = {}; if (c === "M") S.sem.only = false;
+        renderChips(); update();
+      }
+      else if (b.dataset.qonly !== undefined) setQuestOnly(b.dataset.qonly);
+      else if (b.dataset.qrm !== undefined) removeQuest(b.dataset.qrm);
+      else if (b.id === "q-open") openQuests();
+      else if (b.id === "sem-only") { S.sem.only = !S.sem.only; S.shown.M = PAGE; update(); }
+      else if (b.dataset.semadd) { setSem(S.sem.text + " " + b.dataset.semadd, true); $("sem-in").value = S.sem.text; }
+      else if (b.dataset.act === "quest-all") setQuestOnly(S.questOnly);
+      else if (b.dataset.tier) { S.tiers[+b.dataset.tier] = S.tiers[+b.dataset.tier] ? 0 : 1; S.shown.L = PAGE * 2; renderChips(); update(); }
       else if (b.id === "f-adj") { S.adjacent = !S.adjacent; S.shown.L = PAGE * 2; renderChips(); update(); }
       else if (b.dataset.focus === "rack") focusRack();
       else if (b.dataset.more) { S.shown[b.dataset.more] += PAGE * 2; render(); }
@@ -1351,25 +1651,30 @@
       setSide(b.dataset.side);
       if (fold) { lv.classList.toggle("open", !same); $("lv-toggle").setAttribute("aria-expanded", !same); }
     });
-    $("side-game").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) { S.sel = +b.dataset.i; renderDetail(); } });
+    $("side-game").addEventListener("click", (e) => {
+      const q = e.target.closest("button[data-qonly], button[data-qmeta]");
+      if (q) { pressQuest(q); return; }
+      const b = e.target.closest("button[data-i]"); if (b) { S.sel = +b.dataset.i; renderDetail(); }
+    });
     $("side-quests").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
       const move = (at, to) => { if (to < 0 || to >= S.quests.length) return; const [k] = S.quests.splice(at, 1); S.quests.splice(to, 0, k); questsChanged(); };
-      if (b.dataset.quest) toggleQuest(b.dataset.quest);
+      if (b.dataset.quest) { if (S.questOnly === b.dataset.quest && S.quests.includes(b.dataset.quest)) S.questOnly = ""; toggleQuest(b.dataset.quest); }
+      else if (b.dataset.qonly !== undefined) setQuestOnly(b.dataset.qonly);
       else if (b.dataset.qup) move(+b.dataset.qup, +b.dataset.qup - 1);
       else if (b.dataset.qdown) move(+b.dataset.qdown, +b.dataset.qdown + 1);
-      else if (b.dataset.qdel) { S.quests.splice(+b.dataset.qdel, 1); questsChanged(); }
+      else if (b.dataset.qdel) removeQuest(S.quests[+b.dataset.qdel]);
       else if (b.parentNode.id === "q-mode") { S.questAll = b.dataset.v === "all"; questsChanged(); }
       else if (b.parentNode.id === "q-def-len") { defLook.len = +b.dataset.v; renderDef(); }
       else if (b.dataset.defword) {
-        const k = "word:" + b.dataset.defword, at = S.quests.indexOf(k);
-        if (at >= 0) S.quests.splice(at, 1); else { if (!S.quests.length) S.questKeep = true; S.quests.push(k); }
-        questsChanged();
+        const k = "word:" + b.dataset.defword;
+        if (S.quests.includes(k)) removeQuest(k);
+        else { if (!S.quests.length) S.questKeep = true; S.quests.push(k); questsChanged(); }
       }
       else if (b.id === "q-letter-add") addLetterQuest();
       else if (b.id === "q-word-add") addWordQuest();
-      else if (b.id === "q-clear") { S.quests = []; S.questAll = false; S.questKeep = true; questsChanged(); }
+      else if (b.id === "q-clear") { S.quests = []; S.questOnly = ""; S.questAll = false; S.questKeep = true; questsChanged(); }
     });
     const addLetterQuest = () => { const el = $("q-letter"), c = E.cleanWord(el.value).charAt(0); el.value = ""; if (c && !S.quests.includes("letter:" + c)) { if (!S.quests.length) S.questKeep = true; S.quests.push("letter:" + c); questsChanged(); } };
     $("q-letter").addEventListener("keydown", (e) => { if (e.key === "Enter") addLetterQuest(); });
@@ -1385,6 +1690,9 @@
     $("q-def").addEventListener("input", (e) => { defLook.text = e.target.value; renderDef(); });
     $("q-def").addEventListener("focus", () => { loadMystery().catch(() => {}); });
     $("stats-more").addEventListener("click", () => { S.allStats = !S.allStats; renderChips(); });
+    $("sem-in").addEventListener("input", (e) => setSem(e.target.value, false));
+    $("sem-in").addEventListener("keydown", (e) => { if (e.key === "Enter") setSem(e.target.value, true); });
+    $("sem-in").addEventListener("blur", (e) => { if (e.target.value.toUpperCase().replace(/[^A-Z]+/g, " ").trim() !== S.sem.text || sem.timer) setSem(e.target.value, true); });
     $("tools-toggle").addEventListener("click", (e) => { const open = $("tools").classList.toggle("open"); e.currentTarget.textContent = open ? "Fewer filters" : "More filters"; e.currentTarget.setAttribute("aria-expanded", open); });
     $("reset").addEventListener("click", resetFilters);
     $("pat").addEventListener("input", (e) => setPat(e.target.value, true));
@@ -1407,6 +1715,8 @@
     $("lv-sugg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setLevel(b.dataset.lv); });
     $("lv-info").addEventListener("toggle", (e) => { const k = e.target.dataset && e.target.dataset.open; if (k) open[k] = e.target.open; }, true);
     $("lv-info").addEventListener("click", (e) => {
+      const q = e.target.closest("button[data-qonly], button[data-qmeta]");
+      if (q) { pressQuest(q); return; }
       const b = e.target.closest("button[data-act]");
       if (!b) return;
       if (b.dataset.act === "seed-find") loadSim().then(startHunt);
@@ -1441,10 +1751,21 @@
     $("d-body").addEventListener("click", (e) => {
       const go = e.target.closest("button[data-lvgo]");
       if (go) { setLevel(go.dataset.lvgo); return; }
+      const q = e.target.closest("button[data-qonly]");
+      if (q) { pressQuest(q); return; }
+      const other = e.target.closest("button[data-i]");
+      if (other) { S.sel = +other.dataset.i; renderDetail(); return; }
       const b = e.target.closest("button[data-act]");
       if (!b || S.sel < 0) return;
       const w = db.words[S.sel];
       if (b.dataset.act === "remove") { removeWord(S.sel); renderDetail(); }
+      else if (b.dataset.act === "sem-show") { sem.error = ""; semOf(w); refreshSemDetail(); }
+      else if (b.dataset.act === "sem-use") {
+        // From a building to the modifiers that fit it: the Modifiers column of the Rack Finder, limited to them.
+        S.sem.text = w.toUpperCase(); semParse(); S.sem.only = true; S.kinds.M = true; sem.best = null; S.shown.M = PAGE; $("sem-in").value = S.sem.text;
+        if (S.mode === "loadout") setMode("rack"); else { renderChips(); update(); }
+        $("detail").classList.remove("open");
+      }
       else if (b.dataset.act === "start-with") {
         // From a metaword to the buildings that can fill one of its spaces: the Rack Finder, limited to that first letter.
         S.starts = b.dataset.letter; $("f-starts").value = S.starts.toUpperCase(); S.kinds = { T: true, H: true, M: false };
@@ -1565,13 +1886,16 @@
     applyLink(st, force);
   }
   /** The quest keys of this site for the quests the game has given, the major one first. */
+  function linkQuestKey(q) {
+    const info = meta.quests.list.find((x) => x.name === q.kindName);
+    const named = (q.kindName === "DefinitionWord" || q.kindName === "SpecificWord") && q.word ? String(q.word).toLowerCase() : "";
+    return !info ? "" : named && db.index.has(named) ? "word:" + named : info.key === "letter" ? (q.letter ? "letter:" + String(q.letter).toLowerCase() : "") : info.key;
+  }
   function linkQuestKeys(st) {
     const out = [];
     for (const q of (st.quests && st.quests.active) || []) {
       if (q.stateName && q.stateName !== "Active") continue;
-      const info = meta.quests.list.find((x) => x.name === q.kindName);
-      const named = (q.kindName === "DefinitionWord" || q.kindName === "SpecificWord") && q.word ? String(q.word).toLowerCase() : "";
-      const key = !info ? "" : named && db.index.has(named) ? "word:" + named : info.key === "letter" ? (q.letter ? "letter:" + String(q.letter).toLowerCase() : "") : info.key;
+      const key = linkQuestKey(q);
       if (key && !out.includes(key)) { if (q.major) out.unshift(key); else out.push(key); }
     }
     return out;
@@ -1597,6 +1921,7 @@
         const kept = S.quests.filter((k) => keys.includes(k)), added = keys.filter((k) => !kept.includes(k));
         if (!S.quests.length && added.length) S.questKeep = false;      // quests from the game start out ordering the list, not hiding words
         S.quests = kept.concat(added);
+        if (S.questOnly && !keys.includes(S.questOnly)) S.questOnly = "";      // a pressed quest the game no longer holds
         questsChanged(); redraw = false;
       }
       const up = JSON.stringify(S.link.letters);
@@ -1634,7 +1959,7 @@
     const qs = (st.quests && st.quests.active) || [];
     if (qs.length) h += `<h2>Quests</h2><ul class="glist">${qs.map((q) => {
       const secret = q.kindName === "DefinitionWord" && q.word ? ` <span class="answer" title="The word the definition describes">answer <b>${esc(q.word.toUpperCase())}</b>${E.search(db, { rack: S.rack, starts: q.word, minLen: q.word.length, maxLen: q.word.length }).ids.length ? " · on your rack now" : ""}</span>` : "";
-      return `<li${q.major ? ' class="major"' : ""}><span>${esc(QUEST_TITLE(q))}${q.major ? " <small>major</small>" : ""}</span><b>${q.progress}/${q.target}</b>${secret}</li>`;
+      return `<li${q.major ? ' class="major"' : ""}><span>${questPick(linkQuestKey(q), esc(QUEST_TITLE(q)), q.kindName === "MetaWord8Plus")}${q.major ? " <small>major</small>" : ""}</span><b>${q.progress}/${q.target}</b>${secret}</li>`;
     }).join("")}</ul>`;
     // the minor quests the level hands out next, in the order the game has already fixed
     const order = (st.quests && st.quests.minorOrder) || [], at = (st.quests && st.quests.minorCursor) | 0;
@@ -1726,6 +2051,7 @@
     S.loadout = S.loadout.filter((w) => db.index.has(w) && db.isLevel[db.index.get(w)]);
     if (S.level && !(db.index.has(S.level) && db.isLevel[db.index.get(S.level)])) S.level = "";
     if (S.want && db.index.has(S.want)) S.sel = db.index.get(S.want);
+    semParse();
     setMode(S.mode);
     renderChips();
     startLink();

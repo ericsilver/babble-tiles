@@ -61,7 +61,7 @@ def page(title, desc, path, body, cls="page"):
 <meta property="og:description" content="{e(desc)}">
 <meta property="og:image" content="{DOMAIN}/og.png">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 <script src="config.js"></script>
 </head>
 <body class="{cls}">
@@ -339,6 +339,29 @@ def quests_section():
 # ---------------------------------------------------------------------------------------------
 # Hints, word mastery, letter upgrades, relics and seeds: tables from data/sim.json
 # ---------------------------------------------------------------------------------------------
+def semantic_section():
+    """The Semantic Bonus rule, with the counts of the data the site carries (tools/build_semantic.py). Empty without that data."""
+    mods, pairs = os.path.join(SITE, "data", "sem-mods.bin"), os.path.join(SITE, "data", "sem-pairs.txt")
+    if not (os.path.exists(mods) and os.path.exists(pairs)):
+        return "<p>When a modifier is close in meaning to its building, the building gets a semantic bonus to damage (or harvest amount).</p>"
+    import struct
+    with open(mods, "rb") as f:
+        head = f.read(20)
+    n_mods = struct.unpack_from("<I", head, 4)[0]
+    n_pairs = sum(len(line.split()) - 1 for line in open(pairs, encoding="utf8") if line.strip())
+    all_mods = meta["counts"]["quality"] + meta["counts"]["action"]
+    return f"""<h3 id="semantic">Semantic bonuses</h3>
+<p>A modifier whose word fits its building's word gives that building a semantic bonus on top of what the modifier adds: up to +50% damage on a tower, or +50% harvest amount on a harvester, for each modifier. The game's own example is SAVORY on SOUP. A modifier gives the bonus to the first building it is placed on each round. The Poetic relic makes the bonus four times as large, and one level mod halves the damage of every tower that has none.</p>
+<p>How the game decides that a modifier fits:</p>
+<ul>
+<li>Every word has a vector of 64 numbers. For a building, the game ranks {N(n_mods)} common modifiers, of the {N(all_mods)} in the list, by how close each one's vector is to the building's. Adjectives and verbs are ranked apart.</li>
+<li>The 150 closest of each kind give a bonus: +50% for places 1 to 50, then falling in a line to +30% at place 150.</li>
+<li>A second set of vectors is ranked the same way, and its 50 closest of each kind give +50%.</li>
+<li>{N(n_pairs)} named pairs give +50% whatever the vectors say. A modifier outside the {N(n_mods)} fits only by a named pair.</li>
+</ul>
+<p>A building has about 360 modifiers that fit it, half of them at the full +50%. In the <a href="./">Rack Finder</a>, name a building in the Modifiers column to list the ones your tiles spell. A building's details list all of them.</p>"""
+
+
 def sim_data():
     path = os.path.join(SITE, "data", "sim.json")
     return json.load(open(path, encoding="utf8")) if os.path.exists(path) else None
@@ -500,7 +523,7 @@ def rules_page():
 <li><b>Grants</b> a special, such as Slow 47 or a heal aura.</li>
 </ul>
 <p>Adds are applied before multipliers: <code>(base + adds) × multipliers</code>. Harvest speed works on the interval: an added value <i>v</i> divides the interval by 1 + 1.8<i>v</i>, and a multiplier <i>m</i> divides it by 1 + 1.5 × (<i>m</i> − 1).</p>
-<p>When a modifier is close in meaning to its building, the building gets a semantic bonus to damage (or harvest amount). The finder does not compute semantic bonuses.</p>
+{semantic_section()}
 
 <h2 id="specials">Specials</h2>
 {table(["Special", "Buildings with it", "Highest", "Effect"], spec_rows, num=(1,))}
@@ -552,7 +575,7 @@ def rules_page():
 
 <h2 id="sources">Sources and method</h2>
 <p class="src">Word stats, level tiers, level mods and cursed-word values on this site are read from an installed copy of the game: the word list in <code>units.json</code> and the game's own level and rule code, run offline. The word and starting-building rules in the finder are tested against the game's functions on {N(284574)} word and level pairs, and the quest filters against the game's quest function on every word in the list. Formulas for attack speed, range, crits, auras and harvesting follow the community guide <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3846138119">Stats and technical info</a> by BadPiggy1024 (build 256), with constants checked against the game where they are exposed. The game is by Everybody House Games: <a href="https://store.steampowered.com/app/4984400/Towers_of_Babble/">Steam store page</a>.</p>
-<p class="src">Hint, mastery, letter-upgrade, relic and draw rules are ported from the game's code and checked against that code run offline; the starting letters were also checked against a running game. The metaword rules are read from the same code and have not been checked in a running game. Not covered: semantic bonuses, high-score bonuses, communal quests and enemy stats. The open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a> by Mootzfeldt covers several of those.</p>
+<p class="src">Hint, mastery, letter-upgrade, relic and draw rules are ported from the game's code and checked against that code run offline; the starting letters were also checked against a running game. The metaword rules are read from the same code and have not been checked in a running game. The semantic-bonus lists are worked out from the game's word vectors by the rule in its code. A second computation made straight from the game's files agrees on a sample of 405 buildings except for words tied on a list, and the 13 pairs a running game had recorded all come out as pairs. Not covered: high-score bonuses, communal quests and enemy stats. The open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a> by Mootzfeldt covers several of those.</p>
 """
     return page("Towers of Babble rules: stats, level tiers, level mods and quests | Babbletiles",
                 "Rules reference for Towers of Babble: how words become towers, harvesters and modifiers, stat formulas, the eight difficulty tiers, every level mod with how often it appears, and every quest.",
@@ -597,7 +620,8 @@ def about_page():
 
 <h2>Limits</h2>
 <ul>
-<li>Word stats are shown as the word list gives them. Relics, semantic bonuses, metaword bonuses, high-score bonuses and communal quests are not added in, and letter upgrades are added only as a note on the words that use an upgraded letter. Quests that do not depend on the word made (holding resources, rack clears, metawords and the like) are listed on the rules page and have no filter.</li>
+<li>Word stats are shown as the word list gives them. Relics, metaword bonuses, high-score bonuses and communal quests are not added in, and letter upgrades are added only as a note on the words that use an upgraded letter. A semantic bonus is shown beside a modifier that fits a building you name; it is not added into the building's stats. Quests that do not depend on the word made (holding resources, rack clears and the like) are listed on the rules page and have no filter.</li>
+<li>The game's list of modifiers that fit a building ends at a fixed place. Words tied for that last place carry a question mark, because the game may count them or not; about one building in six has such a tie.</li>
 <li>The screen reader was tested on the game's five store screenshots and on a running game in a 2560 by 1080 window, shared through Chrome. Twenty letters were checked against real tiles; the shapes for C, F, J, N, S and Z come from a look-alike typeface. Tiles it is unsure of are outlined in red, and the letters can always be corrected by typing. Tiles tinted by letter upgrades have not been seen in testing and may be misread.</li>
 <li>The level forecasts (quests, a Void level's starting letters and relic order, the attempt's seed and what it offers) were checked against the game's own code run offline; the quests and the seed were also checked against one running game. The seed search needs the rack exactly as the level dealt it.</li>
 <li>The level name is filled in only when it matches a level in the word list letter for letter. On heavily compressed screenshots it is left blank.</li>
@@ -689,6 +713,7 @@ def cheat_page():
 <li><b>Use every tile.</b> It finds the fewest words that empty the rack.</li>
 <li><b>Quests.</b> It sorts the words by the quests you hold, and finds a Mystery Word from a few words of its definition.</li>
 <li><b>Metawords.</b> It lists every word a row of buildings can still become.</li>
+<li><b>Semantic bonuses.</b> The game shows the pairs you have already found. This site lists every modifier that gives a building its semantic bonus, before any is tried.</li>
 <li><b>Level forecasts.</b> A level's quests, the answer to its Mystery Word, a Void level's starting letters and the order its relics are offered in all follow from the level's name, and the site shows them. On the other tiers it can work out an attempt's seed from the starting letters, which shows the first relic offer and the first letter-upgrade cards before they are bought. These sit in a collapsed block under the level's mods.</li>
 </ul>
 

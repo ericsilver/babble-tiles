@@ -5,8 +5,8 @@
 #   2. The build Steam has installed is compared with the build the site's data was read from (docs\data\meta.json).
 #   3. On a new build the data is rebuilt from the game's files, exactly as the README's "Rebuild after a game
 #      update" says, and every check is run.
-#        - The engine, rule, reader and sponsor checks compare the site with output from the game's own code. If they
-#          pass, the new data is committed to main and pushed, which publishes it.
+#        - The engine, rule, reader, semantic-bonus and sponsor checks compare the site with output from the game's own
+#          code and files. If they pass, the new data is committed to main and pushed, which publishes it.
 #        - If any of them fails, nothing is published. The rebuilt files go on a branch named game-<build>, and
 #          Claude is started there (no push allowed) to find what changed in the game and adapt the code. Its
 #          changes stay on the branch until someone reads them and merges.
@@ -110,6 +110,7 @@ function Step($name, [scriptblock]$run) {
 Step 'extract'      { powershell -NoProfile -ExecutionPolicy Bypass -File tools\extract\extract.ps1 -Game $Game -SkipLink }
 if (-not $failed) { Step 'build_data'    { python tools\build_data.py --game $Game --extract build\extract } }
 if (-not $failed) { Step 'build_mystery' { python tools\build_mystery.py --game $Game } }
+if (-not $failed) { Step 'build_semantic' { python tools\build_semantic.py --game $Game } }
 if (-not $failed) { Step 'letter costs'  { python tools\sponsors\sponsor.py costs } }
 if (-not $failed) {
     $cfg = Join-Path $repo 'docs\config.js'
@@ -123,7 +124,7 @@ if ($failed) { Note "The rebuild stopped at: $($failed -join ', ')." }
 # ---- checks
 $blocking = @()
 if (-not $failed) {
-    foreach ($t in @(@('engine', 'node', 'tools\test_engine.js'), @('ported rules', 'node', 'tools\test_sim.js'), @('reader', 'node', 'tools\test_reader.js'), @('sponsors', 'python', 'tools\test_sponsors.py'))) {
+    foreach ($t in @(@('engine', 'node', 'tools\test_engine.js'), @('ported rules', 'node', 'tools\test_sim.js'), @('reader', 'node', 'tools\test_reader.js'), @('semantic bonus', 'node', 'tools\test_semantic.js'), @('sponsors', 'python', 'tools\test_sponsors.py'))) {
         Say "== check: $($t[0])"
         $out = & $t[1] $t[2] 2>&1 | Out-String
         $out | Out-File -FilePath $log -Encoding utf8 -Append

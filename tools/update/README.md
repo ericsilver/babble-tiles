@@ -7,8 +7,8 @@
 1. Reads Steam's public news feed for the game and saves posts it has not seen before under `private\update\news\`.
 2. Compares the build Steam has installed (`appmanifest_4984400.acf`) with the build the site's data was read from (`gameBuild` in `docs\data\meta.json`).
 3. If the build is the same, it stops there. New posts are listed in the report, with a note that Steam may not have installed the patch yet: Steam updates a game only while Steam is running.
-4. If the build is new, it rebuilds the data from the game's files (`tools\extract\extract.ps1`, `build_data.py`, `build_mystery.py`, `sponsor.py costs`, `build_pages.py`), sets `dataVersion` in `docs\config.js`, and runs every check.
-   - The engine, ported-rule, reader and sponsor checks compare the site with output from the game's own code. When they pass, the rebuilt `docs\` is committed to `main` and pushed, which publishes it.
+4. If the build is new, it rebuilds the data from the game's files (`tools\extract\extract.ps1`, `build_data.py`, `build_mystery.py`, `build_semantic.py`, `sponsor.py costs`, `build_pages.py`), sets `dataVersion` in `docs\config.js`, and runs every check.
+   - The engine, ported-rule, reader, semantic-bonus and sponsor checks compare the site with output from the game's own code and files. When they pass, the rebuilt `docs\` is committed to `main` and pushed, which publishes it.
    - Page checks whose expected text holds a number that follows the data (a count of words, a sample word) do not block publishing. They are listed in the report so their expected text can be refreshed.
    - When a check fails, nothing is published. The rebuilt files are committed to a branch named `game-<build>`, and Claude is started on that branch with `agent_prompt.md`. It may read and edit files in the repository, run the tools and checks, and commit on that branch. It cannot push. Its account goes in `private\update\agent-report.md`.
 5. Writes `private\update\last-report.txt`, and shows a Windows notice when there is a new post, a new build or a failure.

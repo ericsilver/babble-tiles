@@ -225,6 +225,18 @@ const check = (name, bad, total, sample) => { console.log(`${bad ? "FAIL" : "ok 
     f2 === null, !!f3 && f3.at === 3, E.patternOf("???").text === "___" && E.patternOf("???").fixed === 0];
   check("??? alone: every word of 3 letters, of 3 to 5 with room for 2 more, every word with no limit; SABBATH needs 3 spaces before B_TH", lt.filter((x) => !x).length, lt.length, lt);
 }
+// 8b. Stats asked of one kind of word only (the filters in each column of the Rack Finder).
+{
+  const rack = "erwygrebgepuoo", kindOf = (i) => (db.kind[i] === 0 ? "T" : db.kind[i] === 1 ? "H" : "M");
+  const all = [...E.search(db, { rack }).ids], cases = [{ T: ["damage"] }, { H: ["harvest_amount"] }, { M: ["damage", "range"] }, { T: ["damage", "splash"], H: ["harvest_speed"], M: ["slow"] }, { T: [], H: [], M: [] }];
+  let bad = 0, total = 0; const sample = [];
+  for (const by of cases) {
+    const want = all.filter((i) => (by[kindOf(i)] || []).every((s) => db.smask[i] & E.BIT[s])), got = [...E.search(db, { rack, statsBy: by }).ids];
+    total += want.length + 1;
+    if (got.length !== want.length || !want.every((i) => got.includes(i))) { bad++; sample.push([by, got.length, want.length]); }
+  }
+  check("a stat asked of towers, harvesters or modifiers alone leaves the other kinds as they were", bad, total, sample);
+}
 // 9. Timing.
 {
   t0 = Date.now();

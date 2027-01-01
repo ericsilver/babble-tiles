@@ -523,6 +523,8 @@
    *   rack        string of letters (and ? for any letter); omit or "" to search every word
    *   kinds       string of kind letters to keep, e.g. "TH" (default all)
    *   stats       array of stat keys the word must have (all of them)
+   *   statsBy     stat keys asked of one kind of word only: { T: [...], H: [...], M: [...] } for towers, harvesters
+   *               and modifiers. A word must have all the keys listed for its own kind; the other kinds are unaffected
    *   res         string of resource letters; a harvester must gather at least one (towers and mods are unaffected)
    *   starts, ends, contains   plain letters
    *   minLen, maxLen
@@ -585,6 +587,8 @@
     const pat = q.pattern && typeof q.pattern === "object" ? q.pattern : q.pattern ? patternOf(q.pattern) : null;
     const kinds = q.kinds == null ? 15 : [...q.kinds].reduce((m, c) => m | (1 << KIND[c]), 0);
     let need = 0; for (const s of q.stats || []) need |= BIT[s] | 0;
+    const maskOf = (keys) => { let m = 0; for (const s of keys || []) m |= BIT[s] | 0; return m; };
+    const by = q.statsBy, needBy = by ? [maskOf(by.T), maskOf(by.H), maskOf(by.M), maskOf(by.M)] : null;
     let res = 0; for (const c of q.res || "") res |= RES_BIT[c] | 0;
     const starts = patternTest(q.starts), ends = patternTest(q.ends), contains = patternTest(q.contains);
     const minLen = Math.max(q.minLen || 0, 3), maxLen = Math.min(q.maxLen || 15, rack ? rack.size : 15);
@@ -612,6 +616,7 @@
         if (!fitWord(db.words[i], pat, q.patStart, q.patEnd, q.patMirror)) continue;
       }
       if (need && (db.smask[i] & need) !== need) continue;
+      if (needBy) { const nk = needBy[db.kind[i]]; if (nk && (db.smask[i] & nk) !== nk) continue; }
       if (res && db.kind[i] === 1 && !(db.res[i] & res)) continue;
       if (q.levelsOnly && !db.isLevel[i]) continue;
       if (tiers && !tiers[db.tier[i]]) continue;

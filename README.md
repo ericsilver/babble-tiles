@@ -8,6 +8,7 @@ The site follows the approach of [Mootzfeldt's Towers of Babble Word Finder](htt
 
 - `docs/` is the site. `index.html` holds the three modes (Rack Finder, Loadout Planner and Metaword Finder), `rules.html` is the rules reference, `about.html` covers data sources, limits and privacy, `cheat.html` gives the developer's view of word finders, `feedback.html` says how to report a mistake, and `sponsors.html` lists sponsored words.
 - `docs/engine.js` is the search, rule and quest code, and the solver behind Use Every Tile. `docs/app.js` is the interface.
+- `docs/semantic.js` works out the game's Semantic Bonus: which modifiers give a building up to +50% damage or harvest because their words fit. It ranks the game's word vectors the way the game's code does (`SemanticBuffs`). Its data is fetched when a building is first named: `docs/data/sem-mods.bin` (the 9,994 modifiers the game ranks, with their vectors), `sem-pairs.txt` (the game's named pairs) and 128 bytes of `sem-hosts.bin` for each building, asked for as a byte range of that 15 MB file.
 - `docs/reader.js` reads the rack and the level name from a shared game window or a screenshot, in the browser. `docs/reader-data.js` holds its letter shapes. Both load only when the reader is first used.
 - `docs/sim.js` is the game's draw, relic, letter-upgrade, hint, quest and mastery rules, ported from its code: a level's quests from its name, a Void level's starting letters and relic order, and the attempt's seed found from the starting letters. It loads on first need, with `docs/data/sim.json`.
 - `docs/data/` is built from an installed copy of the game: `words.txt` (195,281 words with the stats the game shows), `levels.txt` (118,428 levels with faction, terrain and mods), `meta.json` (tables, counts and the quest list), `sim.json` (relics, prices, upgrade table), `mastery.txt` (the three mastery goal levels of every level word; fetched only when a visitor asks for a word's goals) and `mystery.txt` (a look-up index for the Mystery Word quest: for each word the quest can ask for, the distinct words of its definition cut to six letters; the definitions themselves are not copied). `sponsors.json` holds the sponsored words and the prices.
@@ -29,10 +30,12 @@ Windows, with the game installed through Steam, Python 3 and Node:
     powershell -ExecutionPolicy Bypass -File tools\extract\extract.ps1
     python tools\build_data.py --extract build\extract
     python tools\build_mystery.py --game "<...>\Towers of Babble"
+    python tools\build_semantic.py --game "<...>\Towers of Babble"
     python tools\build_pages.py
     node tools\test_engine.js
     node tools\test_sim.js
     node tools\test_reader.js
+    node tools\test_semantic.js
     python tools\test_sponsors.py
     node tools\test_ui.js               (with the local server running)
 
@@ -57,7 +60,9 @@ Then set `dataVersion` in `docs/config.js` to the new Steam build id (it is prin
 
 `node tools/test_sim.js` compares `docs/sim.js` with the game's code: `System.Random`, the level seed, relic decks, 15,371 starting hands, tile draws (refill, reroll, +RACK, shuffle), relic offers and picks, letter-upgrade drafts, the tags of every word, hint candidates, the mastery bonus bit for bit, the mastery goals of all 118,428 level words, the quests of a level, and the seed recovered from a starting hand.
 
-`node tools/test_ui.js` (with the local server running) drives the page in a throwaway headless Chrome (start screen, typing onto the rack, Remove These Letters and Reset the Rack, Use Every Tile, the no-words message, the Quests tab, Hint, mastery, a loaded save, a Void level's fixed draws, a level's quests, a pasted picture).
+`node tools/test_semantic.js` checks the Semantic Bonus look-up. It reads the site's files, and where the game is installed it works the pairings of 405 buildings out a second way, straight from the game's `resources.assets` and in the game's single-precision arithmetic, and compares them. Words tied on one of the game's lists can differ, since the game orders a tie in a way that cannot be followed from outside; the check requires the second answer to lie inside the range the site gives for the tie. Where a save file on the computer holds pairs the game itself recorded, each must come out as a pair. The fetch of a building's vectors is tried against stand-in servers that send byte ranges, send the whole file, and send a part that cannot be used.
+
+`node tools/test_ui.js` (with the local server running) drives the page in a throwaway headless Chrome (start screen, typing onto the rack, Remove These Letters and Reset the Rack, Use Every Tile, the no-words message, the Quests tab, Hint, mastery, a loaded save, a Void level's fixed draws, a level's quests, a pasted picture, the Metaword Finder, the filters in each column, a quest pressed to list only its words, the semantic-bonus box, a phone-width screen, the sponsor pages).
 
 ## The screenshot reader
 
