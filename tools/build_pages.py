@@ -1,4 +1,4 @@
-"""Write the static text pages (rules.html, about.html) from the extracted data.
+"""Write the static text pages (rules.html, about.html, sponsors.html) from the extracted data.
 
     python tools/build_pages.py
 
@@ -18,6 +18,17 @@ SITE = os.path.join(ROOT, "docs")
 SITE_CFG = json.load(open(os.path.join(ROOT, "tools", "site.json"), encoding="utf8"))
 DOMAIN = SITE_CFG["base"].rstrip("/")
 NOINDEX = "" if SITE_CFG.get("index") else '<meta name="robots" content="noindex">\n'
+REPO = SITE_CFG.get("repo", "").rstrip("/")
+FINDER = "https://sittch.github.io/TowersOfBabbleWordFinder/"                 # Mootzfeldt's finder, hosted
+FINDER_SRC = "https://github.com/Mootzfeldt/TowersOfBabbleWordFinder"
+STEAM_THREAD = "https://steamcommunity.com/app/4984400/discussions/0/564801048991120255/"
+# The signs in the top bar. index.html carries the same block by hand; keep the two alike.
+SIGN = f"""<nav class="signs" aria-label="About this site">
+    <a class="vegas v-cheat" href="cheat.html" title="What the game's developer thinks of word finders"><span class="vegas-text">Cheat mode!</span></a>
+    <a class="vegas v-spon" href="sponsors.html" title="Sponsored words: what the flags are and how to sponsor one"><span class="vegas-text">Sponsored!</span></a>
+    <a class="vegas v-imp" href="feedback.html" title="Tell us what is wrong or missing"><span class="vegas-text">Improvable!</span></a>
+    <a class="vegas v-imi" href="{REPO}" title="The source code on GitHub" rel="noopener"><span class="vegas-text">Imitable!</span></a>
+  </nav>"""
 # The game link (a companion program that reads the running game) is not published with the site, so the
 # public pages do not describe it. Set to True if its source is ever released alongside.
 LINK_PUBLIC = False
@@ -50,20 +61,21 @@ def page(title, desc, path, body, cls="page"):
 <meta property="og:description" content="{e(desc)}">
 <meta property="og:image" content="{DOMAIN}/og.png">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=12">
 <script src="config.js"></script>
 </head>
 <body class="{cls}">
 <header class="top">
-  <a class="brand" href="./" aria-label="Babble Rack home"><img src="logo.svg" alt="Babble Rack" width="293" height="34">
+  <a class="brand" href="./" aria-label="Babbletiles home"><img src="logo.svg" alt="Babbletiles" width="316" height="34">
   <span class="brand-sub">Unofficial word finder for <b>Towers of Babble</b></span></a>
+  {SIGN}
   <nav class="links" aria-label="Pages" style="margin-left:auto"><a href="./">Word finder</a><a href="./#m=l">Loadout planner</a><a href="./#m=p">Metaword finder</a><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
 </header>
 <main class="doc">
 {body}
 </main>
 <div class="fine"><span>Unofficial fan tool. Not affiliated with or endorsed by Everybody House Games. Towers of Babble belongs to its owners.</span>
-<span>Data from game build {e(meta.get("gameBuild") or "?")}, read {e(meta["built"])}.</span></div>
+<span>Follows the approach of <a href="{FINDER}">Mootzfeldt's Word Finder</a>. Data from game build {e(meta.get("gameBuild") or "?")}, read {e(meta["built"])}.</span></div>
 <script>(function(){{var c=window.BR_CONFIG||{{}};if(!c.adsenseClient)return;var s=document.createElement("script");s.async=true;s.crossOrigin="anonymous";s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(c.adsenseClient);document.head.appendChild(s);}})();</script>
 </body>
 </html>
@@ -542,7 +554,7 @@ def rules_page():
 <p class="src">Word stats, level tiers, level mods and cursed-word values on this site are read from an installed copy of the game: the word list in <code>units.json</code> and the game's own level and rule code, run offline. The word and starting-building rules in the finder are tested against the game's functions on {N(284574)} word and level pairs, and the quest filters against the game's quest function on every word in the list. Formulas for attack speed, range, crits, auras and harvesting follow the community guide <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3846138119">Stats and technical info</a> by BadPiggy1024 (build 256), with constants checked against the game where they are exposed. The game is by Everybody House Games: <a href="https://store.steampowered.com/app/4984400/Towers_of_Babble/">Steam store page</a>.</p>
 <p class="src">Hint, mastery, letter-upgrade, relic and draw rules are ported from the game's code and checked against that code run offline; the starting letters were also checked against a running game. The metaword rules are read from the same code and have not been checked in a running game. Not covered: semantic bonuses, high-score bonuses, communal quests and enemy stats. The open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a> by Mootzfeldt covers several of those.</p>
 """
-    return page("Towers of Babble rules: stats, level tiers, level mods and quests | Babble Rack",
+    return page("Towers of Babble rules: stats, level tiers, level mods and quests | Babbletiles",
                 "Rules reference for Towers of Babble: how words become towers, harvesters and modifiers, stat formulas, the eight difficulty tiers, every level mod with how often it appears, and every quest.",
                 "rules.html", body)
 
@@ -563,8 +575,8 @@ LINK_SECTION = """<h2 id="link">The game link (optional, Windows)</h2>
 def about_page():
     c = meta["counts"]
     body = f"""
-<h1>About Babble Rack</h1>
-<p class="lede">Babble Rack is an unofficial, fan-made helper for <a href="https://store.steampowered.com/app/4984400/Towers_of_Babble/">Towers of Babble</a>, the word-game tower defense by Everybody House Games. It is not affiliated with, endorsed by or supported by the developer.</p>
+<h1>About Babbletiles</h1>
+<p class="lede">Babbletiles is an unofficial, fan-made helper for <a href="https://store.steampowered.com/app/4984400/Towers_of_Babble/">Towers of Babble</a>, the word-game tower defense by Everybody House Games. It is not affiliated with, endorsed by or supported by the developer.</p>
 
 <h2>What the site does</h2>
 <ul>
@@ -581,7 +593,7 @@ def about_page():
 <h2>Where the data comes from</h2>
 <p>The {N(c["words"])} words and {N(c["levels"])} levels are read from game build {e(meta.get("gameBuild") or "?")} on {e(meta["built"])}. Numbers are shown as the game shows them. After a game update the site can lag until the data is rebuilt; the build number at the foot of each page says which version is live.</p>
 {LINK_SECTION}<h2>The developer's view of solvers</h2>
-<p>Asked on the game's Steam forum, the developer wrote that in their view anagram solvers are cheating and make the game less fun, and that the team will not enforce against them or ban anyone (<a href="https://steamcommunity.com/app/4984400/discussions/0/564801048991120255/">Steam discussion, December 9, 2026</a>). First clears and high scores are shared by all players, so runs played with a finder affect boards other people care about. The level forecasts go further than a word list: the quests, the Mystery Word answer, a Void level's letters and relics, and the attempt's seed all come from the game's own rules for what a level fixes.</p>
+<p>The game's developer regards word finders as cheating and has said the team will not enforce against them. What they wrote, what this site does beyond a word list, and what that means for the shared scoreboards are on the <a href="cheat.html">Cheat mode</a> page.</p>
 
 <h2>Limits</h2>
 <ul>
@@ -597,26 +609,154 @@ def about_page():
 <p>The finder runs in your browser. The letters, level names and loadouts you enter are not sent to a server; a shared link carries them in the part of the address after the # sign, which browsers do not transmit.</p>
 <p>Screenshots and shared windows are read by code running in the page. No picture or video frame is uploaded, stored or sent anywhere. Sharing starts only when you press "Share your rack" and choose a window in the browser's own dialog, and it ends when you press "Stop sharing", close the tab or use the browser's stop-sharing control. A save file opened with Load My Save is read the same way and is not uploaded.</p>
 <p>Opened from a web server on your own computer (an address starting with localhost or 127.0.0.1), the page also asks that computer for a companion program at 127.0.0.1:8766. The public site never makes that request.</p>
+<p>Sponsoring a word happens on Venmo, not on this site. The name written in the payment note is shown beside the word's flag; nothing else from the payment is published. <a href="sponsors.html">How sponsoring works</a>.</p>
 <p>The site has no accounts and sets no cookies of its own. The web host receives the usual request data for any web page: IP address, browser type and the page requested.</p>
 <p id="ads">If advertising is switched on, ads are served by Google AdSense. Google and its partners use cookies and similar identifiers to serve and measure ads, including ads based on earlier visits to this and other sites. Visitors in the European Economic Area, the United Kingdom and Switzerland are asked for consent first through Google's consent message. Ad personalization can be turned off at <a href="https://adssettings.google.com/">Google's Ads Settings</a>, and <a href="https://policies.google.com/technologies/partner-sites">Google explains how it uses data from sites that use its services</a>.</p>
 
-<h2>Credits and contact</h2>
-<p>Towers of Babble, its word list and its game data belong to Everybody House Games. The stat formulas follow the community guide by BadPiggy1024 on Steam. Level and rule data are read by running the game's own code offline, following the approach of Mootzfeldt's open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a>, which also covers relics, quests and semantic bonuses. Built with AI assistance.</p>
+<h2 id="credits">Credits</h2>
+<p>This site follows the approach of <a href="{FINDER}">Mootzfeldt's Towers of Babble Word Finder</a> (<a href="{FINDER_SRC}">source</a>, MIT license): read the game's own files, and run the game's own level code offline, so that the words, stats and level rules shown are the game's and not a guess. That finder came first. It also folds relics and semantic bonuses into a word's stats, which this site does not.</p>
+<p>The stat formulas follow the Steam guide <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3846138119">Stats and technical info</a> by BadPiggy1024. Towers of Babble, its word list and its game data belong to Everybody House Games.</p>
+<p>The site was written with Claude, Anthropic's AI model, directed by its maker. The <a href="{REPO}">source code</a> is public.</p>
+
+<h2 id="word-freak">Word Freak, by Stefan Fatsis</h2>
+<p>This site's maker admires Stefan Fatsis. His book <i>Word Freak</i> follows the tournament Scrabble players who learn the whole word list by heart, and he became a tournament player himself while reporting it. It is the best account there is of what a word list does to the people who study it. <a data-amazon href="https://www.amazon.com/dp/0142002267">Word Freak on Amazon</a>.</p>
+<p class="src" id="amazon-note" hidden>As an Amazon Associate I earn from qualifying purchases.</p>
+
+<h2 id="contact-h">Contact</h2>
+<p>Corrections and requests are welcome: see <a href="feedback.html">Improvable</a>.</p>
 <p id="contact" hidden>Corrections and requests: <a id="contact-link"></a></p>
 <script>(function(){{var c=(window.BR_CONFIG||{{}}).contact;if(!c)return;var a=document.getElementById("contact-link");a.textContent=c.replace(/^mailto:/,"");a.href=c;document.getElementById("contact").hidden=false;}})();</script>
+{AMAZON_JS}
 """
-    return page("About Babble Rack, an unofficial Towers of Babble word finder", "What Babble Rack does, where its data comes from, its limits and its privacy terms.", "about.html", body)
+    return page("About Babbletiles, an unofficial Towers of Babble word finder", "What Babbletiles does, where its data comes from, its limits and its privacy terms.", "about.html", body)
+
+
+def sponsors_page():
+    """The sponsors page. The list and the payment form are filled in by sponsors.js from docs/data/sponsors.json,
+    so a new sponsor needs no rebuild. The prices in the text are read from that file when the page is built."""
+    d = json.load(open(os.path.join(SITE, "data", "sponsors.json"), encoding="utf8"))
+    money = lambda x: "$%d" % x if float(x) == int(x) else "$%.2f" % x  # noqa: E731
+    unit = money(d.get("price", 1))
+    packs = sorted(d.get("packs") or [], key=lambda p: p["price"])
+    pack_words = " and ".join("{:,} words are {}".format(p["words"], money(p["price"])) for p in packs)
+    pack_line = "; ".join("a pack of {:,} words is {}".format(p["words"], money(p["price"])) for p in packs)
+    body = f"""
+<h1>Sponsored words</h1>
+<p class="lede">Babbletiles is free and has no accounts. A sponsored word carries a small flag on its card and names its sponsor in the word's details. One word is {unit}{", " + pack_words if packs else ""}, paid toward the cost of running the site.</p>
+
+<h2 id="sponsor">Sponsor words</h2>
+<div class="spon-buy" id="sp-buy"><p>Loading.</p></div>
+
+<h2 id="how">How it works</h2>
+<ul>
+<li>Pick any words in the game's word list. The Venmo link fills in the amount and a note such as <code>babble: QUIXOTIC</code>. The note is how a payment is matched to its words, so leave it as written.</li>
+<li>A name after a dash is shown with the flags, as in <code>babble: QUIXOTIC - Sam from Ohio</code>. A name is up to 24 letters, digits and spaces, and links are not shown. With no name the flags show alone.</li>
+<li>Single words are {unit} each. For several in one payment, list them before the dash and pay {unit} for each, as in <code>babble: QUIXOTIC ZEPHYR - Sam</code>.</li>
+{f'<li>{pack_line[0].upper() + pack_line[1:]}. The note of a pack can hold words and patterns. A star stands for any letters: <code>SEA*</code> is every word that starts with SEA, <code>*ING</code> every word that ends in ING, <code>*OO*</code> every word with OO in it, and a star alone is any word. The words written out are taken first. Each pattern then adds words that have no sponsor yet, the ones most racks can spell first, until the pack is full.</li>' if packs else ''}
+{'<li>A pack covers the words its note names. Words paid for and left unnamed are not carried over, so the form ends a pack note with a star unless that box is cleared.</li>' if packs else ''}
+<li>The flags go up within a day and stay for as long as the site is online. A second sponsor of the same word is listed beside the first.</li>
+<li>A flag is decoration. It does not change a word's stats, the filters or the order words are listed in.</li>
+<li>A name that is abusive, advertises something or poses as someone else is left off; the flags still go up.</li>
+<li>A payment whose note cannot be matched to words is held for review.</li>
+<li>Venmo works only in the United States.</li>
+<li>A sponsorship is a payment toward the cost of the site. It is not a charitable donation and buys no stake in the site or the game.</li>
+<li>Towers of Babble and its word list belong to Everybody House Games, which has no part in sponsorships and receives none of the money.</li>
+</ul>
+
+<h2 id="list">Sponsored so far</h2>
+<div id="sp-list"><p>Loading.</p></div>
+<noscript><p>The list of sponsored words needs JavaScript.</p></noscript>
+<script src="sponsors.js?v=2"></script>
+"""
+    return page("Sponsored words on Babbletiles", "Sponsor words in the Towers of Babble word finder: one for a dollar, 25 for $10 or 1,000 for $100. See the words that already have a sponsor.", "sponsors.html", body)
+
+
+# Links marked data-amazon carry the Associates tag once config.js has one, and the required sentence shows with them.
+AMAZON_JS = """<script>(function(){var t=(window.BR_CONFIG||{}).amazonTag;if(!t)return;document.querySelectorAll("a[data-amazon]").forEach(function(a){a.href+=(a.href.indexOf("?")<0?"?":"&")+"tag="+encodeURIComponent(t);a.rel="sponsored noopener";});var n=document.getElementById("amazon-note");if(n)n.hidden=false;})();</script>"""
+
+
+def cheat_page():
+    body = f"""
+<h1>Cheat mode</h1>
+<p class="lede">The developer of Towers of Babble regards word finders as cheating. This page gives what they wrote, what this site does beyond a list of words, and what that means for the scoreboards every player shares.</p>
+
+<h2 id="developer">What the developer wrote</h2>
+<p>Asked on the game's Steam forum, the developer wrote that in their view anagram solvers are cheating and make the game less fun, and that the team will not enforce against them or ban anyone (<a href="{STEAM_THREAD}">Steam discussion, December 9, 2026</a>).</p>
+
+<h2 id="does">What this site does that the game does not</h2>
+<ul>
+<li><b>Every word at once.</b> The game's HINT gives one suggestion at a time and charges crystal after the first. This site lists every tower, harvester and modifier the rack can spell, with the level's word rules applied.</li>
+<li><b>Use every tile.</b> It finds the fewest words that empty the rack.</li>
+<li><b>Quests.</b> It sorts the words by the quests you hold, and finds a Mystery Word from a few words of its definition.</li>
+<li><b>Metawords.</b> It lists every word a row of buildings can still become.</li>
+<li><b>Level forecasts.</b> A level's quests, the answer to its Mystery Word, a Void level's starting letters and the order its relics are offered in all follow from the level's name, and the site shows them. On the other tiers it can work out an attempt's seed from the starting letters, which shows the first relic offer and the first letter-upgrade cards before they are bought. These sit in a collapsed block under the level's mods.</li>
+</ul>
+
+<h2 id="boards">What that affects</h2>
+<p>First clears and high scores are shared by all players. A run played with a finder lands on the same boards as a run played without one, so using this site changes a record other people care about.</p>
+
+<h2 id="not">What the site does not do</h2>
+<ul>
+<li>It does not change the game, its memory or its save files, and it sends nothing to the game.</li>
+<li>Share your rack reads a picture of the game's window in your browser. The picture is not uploaded.</li>
+<li>The <a href="rules.html">rules reference</a> and the loadout planner say nothing about the tiles in your hand.</li>
+</ul>
+
+<h2 id="choice">The parts that can be left unused</h2>
+<p>The forecasts stay hidden until their block is opened. The finder shows nothing until letters are typed or the rack is shared. The rules reference works on its own.</p>
+"""
+    return page("Cheat mode: what the developer of Towers of Babble thinks of word finders | Babbletiles", "The developer of Towers of Babble regards word finders as cheating. What they wrote, what Babbletiles does, and what it affects.", "cheat.html", body)
+
+
+def feedback_page():
+    issue = REPO + "/issues/new?" + "title=&body=" + "%0A".join(x.replace(" ", "%20") for x in ["What I did:", "", "What the site showed:", "", "What the game showed:", "", "Level name:", "Screen size (if the rack was misread):", "Game build (bottom of the site):"])
+    body = f"""
+<h1>Improvable</h1>
+<p class="lede">This site was written with an AI model and checked against the game's own code wherever the game's code could be run. The parts that could not be checked that way are the ones most likely to be wrong, and reports are the quickest way to fix them.</p>
+
+<h2 id="send">Where to send it</h2>
+<p><a class="btn" href="{issue}" rel="noopener">Open an issue on GitHub</a></p>
+<p>An issue needs a free GitHub account. <a href="{REPO}/issues">Issues already open</a> show what is known.</p>
+<p id="contact" hidden>Or write to <a id="contact-link"></a>.</p>
+
+<h2 id="useful">Reports that help most</h2>
+<ul>
+<li><b>A word the site lists and the game refuses</b>, or the reverse. Give the level's name: every rule comes from it.</li>
+<li><b>A number that differs from the game's card</b>: damage, range, harvest amount, a special.</li>
+<li><b>A rack or level name read wrongly</b> from the game's window or a screenshot. Give the screen size and, if possible, attach the picture.</li>
+<li><b>A quest, level mod or relic the site does not handle.</b></li>
+<li><b>A phone or browser where the page does not work.</b></li>
+<li><b>Something missing</b> that would make the site more useful.</li>
+</ul>
+
+<h2 id="checked">What is checked already</h2>
+<ul>
+<li>The word rules are compared with the game's own rule check on about 285,000 word and level pairs.</li>
+<li>Level tiers, level mods, quests, hint order, relic offers and starting letters are compared with output from the game's own code, run offline.</li>
+<li>Reading the game's window was tested on the store screenshots and on a running game in one window size.</li>
+<li>Metaword rules were read from the game's code and not checked in a running game.</li>
+</ul>
+<p>The <a href="about.html">About</a> page lists the limits in full.</p>
+
+<h2 id="source">The source</h2>
+<p>The code, the tests and the tools that read the game's files are on <a href="{REPO}">GitHub</a>. Fixes are welcome as pull requests.</p>
+<script>(function(){{var c=(window.BR_CONFIG||{{}}).contact;if(!c)return;var a=document.getElementById("contact-link");a.textContent=c.replace(/^mailto:/,"");a.href=c;document.getElementById("contact").hidden=false;}})();</script>
+"""
+    return page("Improvable: send a correction or a request | Babbletiles", "How to report a wrong word, a wrong number or a misread rack on Babbletiles, and what has been checked already.", "feedback.html", body)
 
 
 def main():
+    open(os.path.join(SITE, "cheat.html"), "w", encoding="utf8", newline="\n").write(cheat_page())
+    open(os.path.join(SITE, "feedback.html"), "w", encoding="utf8", newline="\n").write(feedback_page())
     open(os.path.join(SITE, "rules.html"), "w", encoding="utf8", newline="\n").write(rules_page())
+    open(os.path.join(SITE, "sponsors.html"), "w", encoding="utf8", newline="\n").write(sponsors_page())
     open(os.path.join(SITE, "about.html"), "w", encoding="utf8", newline="\n").write(about_page())
     today = meta["built"]
     open(os.path.join(SITE, "sitemap.xml"), "w", encoding="utf8", newline="\n").write(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
-        "".join(f"  <url><loc>{DOMAIN}/{p}</loc><lastmod>{today}</lastmod></url>\n" for p in ("", "rules.html", "about.html")) + "</urlset>\n")
+        "".join(f"  <url><loc>{DOMAIN}/{p}</loc><lastmod>{today}</lastmod></url>\n" for p in ("", "rules.html", "sponsors.html", "cheat.html", "feedback.html", "about.html")) + "</urlset>\n")
     open(os.path.join(SITE, "robots.txt"), "w", encoding="utf8", newline="\n").write(f"User-agent: *\nAllow: /\nSitemap: {DOMAIN}/sitemap.xml\n")
-    for n in ("rules.html", "about.html", "sitemap.xml", "robots.txt"):
+    for n in ("rules.html", "about.html", "sponsors.html", "cheat.html", "feedback.html", "sitemap.xml", "robots.txt"):
         print(n, os.path.getsize(os.path.join(SITE, n)))
 
 

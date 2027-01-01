@@ -203,6 +203,27 @@ const check = (name, bad, total, sample) => { console.log(`${bad ? "FAIL" : "ok 
   const tests = [["bath", "both", "baths", "bathe", "sabbath"].every((w) => open.includes(w)), st.includes("baths") && !st.includes("sabbath"), en.includes("sabbath") && !en.includes("baths"),
     !done.includes("bath") && done.includes("baths"), !!f && f.at === 3 && !f.reversed, E.patternOf(" B?t.h-*9!").text === "_b_t_h__", both.includes("baths") && !both.includes("bathe")];
   check("B_TH: BATH, BOTH, BATHS and SABBATH; no room before or after; a finished row; junk in the field; a rack as well", tests.filter((x) => !x).length, tests.length, tests);
+  // Room limits: at most so many spaces before the first placed space and after the last. A row read backwards
+  // (the MIRRORED relic) has its physical "before" at the end of the word, so the two limits swap for that reading.
+  const lim = [["b_th", 1, 0, 0], ["b_th", 0, 1, 0], ["b_th", 3, 2, 0], ["b_th", 2, false, 0], ["b_th", false, 1, 0], ["___", 0, 0, 0], ["___", 0, 2, 0], ["___", 1, 1, 0], ["?a?", 2, 3, 0],
+    ["b_th", 3, 1, 1], ["drow", 2, 0, 1], ["___", 0, 1, 1], ["qu", 0, 4, 0], ["_at", 5, 0, 0]];
+  let bad2 = 0, total2 = 0; const sample2 = [];
+  const span = (v) => (v === false ? "[a-z]*" : `[a-z]{0,${v}}`);
+  for (const [p, b, a, m] of lim) {
+    const pat = E.patternOf(p), body = pat.text.replace(/_/g, "[a-z]"), rev = [...pat.text].reverse().join("").replace(/_/g, "[a-z]");
+    const rx = new RegExp("^" + span(b) + body + span(a) + "$"), back = new RegExp("^" + span(a) + rev + span(b) + "$");
+    const want = new Set();
+    for (let i = 0; i < db.n; i++) { const w = db.words[i]; if (w.length >= 3 && w.length > pat.fixed && (rx.test(w) || (m && back.test(w)))) want.add(i); }
+    const got = E.search(db, { pattern: p, patStart: b, patEnd: a, patMirror: !!m }).ids;
+    total2 += want.size + 1;
+    if (!(got.length === want.size && [...got].every((i) => want.has(i)))) { bad2++; sample2.push([p, b, a, m, got.length, want.size]); }
+  }
+  check("placed letters with limits on the room before and after vs a regular expression", bad2, total2, sample2);
+  const three = names({ pattern: "???", patStart: 0, patEnd: 0 }), upto5 = names({ pattern: "???", patStart: 0, patEnd: 2 }), all3 = names({ pattern: "???" });
+  const f2 = E.fitWord("sabbath", E.patternOf("b_th"), 2, false, false), f3 = E.fitWord("sabbath", E.patternOf("b_th"), 3, 0, false);
+  const lt = [three.length > 500 && three.every((w) => w.length === 3), upto5.every((w) => w.length >= 3 && w.length <= 5) && upto5.includes("bathe"), all3.length === db.n - [...db.words].filter((w) => w.length < 3).length,
+    f2 === null, !!f3 && f3.at === 3, E.patternOf("???").text === "___" && E.patternOf("???").fixed === 0];
+  check("??? alone: every word of 3 letters, of 3 to 5 with room for 2 more, every word with no limit; SABBATH needs 3 spaces before B_TH", lt.filter((x) => !x).length, lt.length, lt);
 }
 // 9. Timing.
 {

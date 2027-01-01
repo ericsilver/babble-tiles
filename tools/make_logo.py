@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "docs")
+NAME = "Babbletiles"
 
 GLYPH = {
     "B": ["#####.", "######", "##..##", "#####.", "#####.", "##..##", "######", "#####."],
@@ -21,6 +22,9 @@ GLYPH = {
     "R": ["#####.", "######", "##..##", "######", "#####.", "##.##.", "##..##", "##..##"],
     "C": [".#####", "######", "##....", "##....", "##....", "##....", "######", ".#####"],
     "K": ["##..##", "##.##.", "####..", "###...", "###...", "####..", "##.##.", "##..##"],
+    "T": ["######", "######", "..##..", "..##..", "..##..", "..##..", "..##..", "..##.."],
+    "I": ["######", "######", "..##..", "..##..", "..##..", "..##..", "######", "######"],
+    "S": [".#####", "######", "##....", "#####.", ".#####", "....##", "######", "#####."],
 }
 DIGIT = {"1": [".#.", "##.", ".#.", ".#.", "###"], "3": ["###", "..#", ".##", "..#", "###"]}
 POINTS = {"B": "3", "A": "1", "L": "1", "E": "1"}
@@ -95,37 +99,39 @@ class Canvas:
 
 
 def lockup(c, x, y, s, gap=None):
-    """BABBLE on six tiles, then RACK in block letters. Returns the right edge."""
+    """BABBLE on six tiles, then TILES in block letters: the name reads as one word. Returns the right edge."""
     gap = s * 0.12 if gap is None else gap
     for ch in "BABBLE":
         c.tile(ch, x, y, s)
         x += s + gap
     x += s * 0.22
     u = s / 8.6
-    for ch in "RACK":
+    for ch in "TILES":
         c.block(ch, x, y + s * 0.02, u, 3)
         x += 6 * u + u * 1.5
     return x
 
 
 def main():
-    c = Canvas(397, 46)
+    edge = lockup(Canvas(1, 1), 1, 1, 38)                      # measure, then draw on a canvas that fits
+    c = Canvas(round(edge - 38 / 8.6 * 1.5 + 38 / 8.6 * 0.75 + 1), 46)
     lockup(c, 1, 1, 38)
-    open(os.path.join(SITE, "logo.svg"), "w", encoding="utf8", newline="\n").write(c.svg("Babble Rack"))
+    open(os.path.join(SITE, "logo.svg"), "w", encoding="utf8", newline="\n").write(c.svg(NAME))
+    print("logo.svg is %d x %d; at 34 high it is %d wide, at 50 high %d" % (c.w, c.h, round(c.w * 34 / c.h), round(c.w * 50 / c.h)))
 
     f = Canvas(64, 64, NAVY)
     f.tile("B", 9, 7, 46, digits=False)
-    open(os.path.join(SITE, "favicon.svg"), "w", encoding="utf8", newline="\n").write(f.svg("Babble Rack"))
+    open(os.path.join(SITE, "favicon.svg"), "w", encoding="utf8", newline="\n").write(f.svg(NAME))
     f.png(os.path.join(SITE, "apple-touch-icon.png"), scale=180 / 64)
 
     # Share image, 1200 x 630: lockup, a sample rack and two lines of plain description.
     o = Canvas(1200, 630, NAVY)
     lockup(o, 70, 86, 92)
     sx = 70
-    for ch in "ELBACKRAB":
+    for ch in "ELBBASTILE":
         o.tile(ch, sx, 330, 62, digits=False)
         sx += 70
-    for _ in range(5):
+    for _ in range(4):
         o.rect(sx, 330, 62, 62, "#2a3450", 6)
         sx += 70
     o.png(os.path.join(SITE, "og-base.png"))

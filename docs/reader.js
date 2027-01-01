@@ -1,4 +1,4 @@
-/* Babble Rack screenshot reader: finds the letter rack and the level name in a picture of the game
+/* Babbletiles screenshot reader: finds the letter rack and the level name in a picture of the game
  * and reads them. Pixel arithmetic only: no DOM and no network, so a picture never leaves the page.
  * Runs in the browser (window.BabbleReader) and in Node (module.exports) for tools/test_reader.js.
  *

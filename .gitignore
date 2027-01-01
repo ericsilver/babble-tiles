@@ -10,3 +10,5 @@ design/screens/game-link.png
 # local only: notes on domains, ads and posts; the companion program that reads the running game
 marketing/
 tools/link/
+# sponsored words: the ledger of payments (payer names, amounts, notes) and the emails they were read from
+private/

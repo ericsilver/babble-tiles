@@ -1,5 +1,6 @@
 {
   "base": "https://babbletiles.com",
   "index": false,
-  "cname": "babbletiles.com"
+  "cname": "babbletiles.com",
+  "repo": "https://github.com/ericsilver/babble-tiles"
 }

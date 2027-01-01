@@ -3,27 +3,33 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Babble Rack: word finder and loadout planner for Towers of Babble</title>
+<title>Babbletiles: word finder and loadout planner for Towers of Babble</title>
 <meta name="description" content="Share your rack from the game window or type your letters, and see every tower, harvester and modifier you can spell in Towers of Babble, sorted by the quests you want and filtered by the level's rules. Unofficial fan tool.">
 <meta name="robots" content="noindex">
 <link rel="canonical" href="https://babbletiles.com/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<meta property="og:title" content="Babble Rack: word finder for Towers of Babble">
+<meta property="og:title" content="Babbletiles: word finder for Towers of Babble">
 <meta property="og:description" content="Every tower, harvester and modifier your rack can spell, filtered by the level's word rules. Unofficial fan tool.">
 <meta property="og:image" content="https://babbletiles.com/og.png">
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=10">
+<link rel="stylesheet" href="style.css?v=12">
 </head>
 <body class="mode-rack">
 
 <header class="top">
-  <a class="brand" href="./" aria-label="Babble Rack home">
-    <img src="logo.svg" alt="Babble Rack" width="293" height="34">
+  <a class="brand" href="./" aria-label="Babbletiles home">
+    <img src="logo.svg" alt="Babbletiles" width="316" height="34">
     <span class="brand-sub">Unofficial word finder for <b>Towers of Babble</b></span>
   </a>
+  <nav class="signs" aria-label="About this site">
+    <a class="vegas v-cheat" href="cheat.html" title="What the game's developer thinks of word finders"><span class="vegas-text">Cheat mode!</span></a>
+    <a class="vegas v-spon" href="sponsors.html" title="Sponsored words: what the flags are and how to sponsor one"><span class="vegas-text">Sponsored!</span></a>
+    <a class="vegas v-imp" href="feedback.html" title="Tell us what is wrong or missing"><span class="vegas-text">Improvable!</span></a>
+    <a class="vegas v-imi" href="https://github.com/ericsilver/babble-tiles" title="The source code on GitHub" rel="noopener"><span class="vegas-text">Imitable!</span></a>
+  </nav>
   <div class="tabs" role="tablist" aria-label="Mode">
     <button role="tab" id="tab-rack" data-mode="rack" aria-selected="true">Rack Finder</button>
     <button role="tab" id="tab-loadout" data-mode="loadout" aria-selected="false">Loadout Planner</button>
@@ -36,19 +42,19 @@
   <section class="patbar only-meta" aria-label="Letters your buildings already spell">
     <div class="pat-line">
       <label class="lab" for="pat">Letters placed</label>
-      <input type="text" id="pat" class="pat-in" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="B_TH" aria-describedby="pat-help">
-      <label class="chk"><input type="checkbox" id="pat-before" checked> Room to add before</label>
-      <label class="chk"><input type="checkbox" id="pat-after" checked> Room to add after</label>
+      <input type="text" id="pat" class="pat-in" maxlength="15" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="B?TH" aria-describedby="pat-help">
+      <span class="room"><label class="chk"><input type="checkbox" id="pat-before" checked> Room to add before</label><label class="roomn" title="The most empty spaces before the first one typed. Leave it empty for no limit.">up to <input type="number" id="pat-maxb" min="1" max="14" inputmode="numeric" placeholder="any" aria-label="Most spaces free before the letters"> spaces</label></span>
+      <span class="room"><label class="chk"><input type="checkbox" id="pat-after" checked> Room to add after</label><label class="roomn" title="The most empty spaces after the last one typed. Leave it empty for no limit.">up to <input type="number" id="pat-maxa" min="1" max="14" inputmode="numeric" placeholder="any" aria-label="Most spaces free after the letters"> spaces</label></span>
       <label class="chk" title="The MIRRORED relic makes rows count right to left and bottom to top as well"><input type="checkbox" id="pat-mirror"> I hold the MIRRORED relic</label>
       <label class="chk" title="Keeps a word only when each letter it still needs starts a tower or harvester your rack can spell now. Each letter is checked on its own."><input type="checkbox" id="pat-can"> Only letters my rack can start</label>
     </div>
-    <p class="hint" id="pat-help">A building counts as its first letter. Type the letters of the buildings in one row or column, in order, with _ or a space for each empty space between them. A row of three or more that spells a word is a metaword, and every building in it gains half of that word's bonuses.</p>
+    <p class="hint" id="pat-help">A building counts as its first letter. Type the letters of the buildings in one row or column, in order, with ? or _ for each empty space. Tick a "room" box when the row can grow that way, and give the number of free spaces if the map limits it. A row of three or more that spells a word is a metaword, and every building in it gains half of that word's bonuses.</p>
   </section>
 
 <!-- Start screen: three ways in -->
 <div class="splash" id="splash" hidden>
   <div class="splash-in">
-    <img class="splash-logo" src="logo.svg" alt="Babble Rack" width="430" height="50">
+    <img class="splash-logo" src="logo.svg" alt="Babbletiles" width="465" height="50">
     <p class="splash-sub">Every tower, harvester and modifier your tiles can spell in <b>Towers of Babble</b>.</p>
     <div class="ways3">
       <section class="way">
@@ -68,7 +74,7 @@
         <a class="btn big ghost" href="#m=l" id="sp-plan">Open the loadout planner</a>
       </section>
     </div>
-    <p class="splash-foot">A screenshot of the game works too: paste it with Ctrl+V or drop it on the page. Spelling a word with your buildings? <a href="#m=p">Metaword Finder</a> · <a href="rules.html">Rules</a> · <a href="about.html">About and privacy</a></p>
+    <p class="splash-foot">A screenshot of the game works too: paste it with Ctrl+V or drop it on the page. Spelling a word with your buildings? <a href="#m=p">Metaword Finder</a> · <a href="rules.html">Rules</a> · <a href="cheat.html">Is this cheating?</a> · <a href="about.html">About and privacy</a></p>
   </div>
 </div>
 
@@ -94,7 +100,7 @@
     <section class="box only-rack side" id="side-quests" role="tabpanel" aria-labelledby="st-quests" hidden>
       <h2>Your quests, most wanted first</h2>
       <ol class="qlist" id="q-mine"></ol>
-      <p class="hint" id="q-none">Add the quests on your QUESTS panel. Words that move the first quest are listed first, then the second, and so on.</p>
+      <p class="hint" id="q-none">Pick the quests your game shows on its QUESTS panel from the list below. Words that move the first quest are listed first, then the second, and so on.</p>
       <div class="row" id="q-opts">
         <span class="seg" id="q-mode" role="group" aria-label="Count a word when it moves"><button type="button" data-v="" aria-pressed="true" title="Words that move any of your quests">Any quest</button><button type="button" data-v="all" aria-pressed="false" title="Only words that move every one of your quests at once">Every quest</button></span>
       </div>
@@ -103,6 +109,11 @@
       <div class="qadd" id="q-add"></div>
       <div class="row"><label>Use the letter <input class="one" type="text" id="q-letter" maxlength="1" autocomplete="off" aria-label="Quest letter"></label><button class="btn ghost small" type="button" id="q-letter-add">Add</button></div>
       <div class="row"><label>Make the word <input class="wide" type="text" id="q-word" maxlength="15" autocomplete="off" spellcheck="false" aria-label="The word a quest names" style="max-width:120px"></label><button class="btn ghost small" type="button" id="q-word-add">Add</button></div>
+      <h2 style="margin-top:14px" id="h-def">Mystery Word: find it from its definition</h2>
+      <div class="row"><input class="wide" type="text" id="q-def" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="Words from the definition" aria-labelledby="h-def" aria-describedby="q-def-help"></div>
+      <div class="row"><span class="seg" id="q-def-len" role="group" aria-label="Letters in the Mystery Word"><button type="button" data-v="0" aria-pressed="true">4 or 5 letters</button><button type="button" data-v="4" aria-pressed="false">4</button><button type="button" data-v="5" aria-pressed="false">5</button></span></div>
+      <div class="defout" id="q-def-out" aria-live="polite"></div>
+      <p class="hint" id="q-def-help">The quest reads "Make the 5-letter word whose definition is ...". Type two or three of the definition's less common words, then press the word that matches to make it a quest.</p>
       <p class="hint">Quests appear from rank 4. A level gives one major quest and two minor ones at a time. Quests that do not depend on the word you make (holding resources, mining nodes and the like) have no filter.</p>
       <div class="row"><button class="btn ghost" type="button" id="q-clear">Clear quests</button></div>
     </section>
@@ -248,12 +259,14 @@
 
 <div class="fine">
   <span>Unofficial fan tool. Not affiliated with or endorsed by Everybody House Games. Towers of Babble belongs to its owners. Screenshots and shared windows are read in your browser and are not uploaded.</span>
+  <span>Follows the approach of <a href="https://sittch.github.io/TowersOfBabbleWordFinder/">Mootzfeldt's Word Finder</a>.</span>
   <span id="fine-data"></span>
 </div>
 
-<noscript><p style="background:#fff;padding:16px;margin:0">Babble Rack needs JavaScript to search the word list. The <a href="rules.html">rules reference</a> works without it.</p></noscript>
+<noscript><p style="background:#fff;padding:16px;margin:0">Babbletiles needs JavaScript to search the word list. The <a href="rules.html">rules reference</a> works without it.</p></noscript>
 <script src="config.js"></script>
-<script src="engine.js?v=6"></script>
-<script src="app.js?v=18"></script>
+<script src="engine.js?v=7"></script>
+<script src="sponsors.js?v=2"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

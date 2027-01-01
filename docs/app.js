@@ -1,4 +1,4 @@
-/* Babble Rack interface. Data and rules live in engine.js; this file is state, events and rendering. */
+/* Babbletiles interface. Data and rules live in engine.js; this file is state, events and rendering. */
 (function () {
   "use strict";
   const E = window.BabbleEngine, CFG = window.BR_CONFIG || {};
@@ -12,6 +12,7 @@
   const FIRST_STATS = ["damage", "attack_speed", "range", "toughness", "armor", "splash", "slow", "poison", "heal_aura", "burn_aura"];
 
   let db = null, levels = null, meta = null;
+  const SP = window.BabbleSponsors || null;      // sponsored words (sponsors.js); a flag is decoration and never changes results
   const S = {
     mode: "rack", rack: "", kinds: { T: true, H: true, M: true }, res: {}, stats: new Set(), starts: "", ends: "", contains: "",
     minLen: 0, maxLen: 0, sort: "budget", level: "", useAll: false, hideBlocked: true, built: "",
@@ -19,7 +20,7 @@
     shown: { T: PAGE, H: PAGE, M: PAGE, L: PAGE * 2 }, allStats: false,
     quests: [], questAll: false, questKeep: true, adjacent: false, side: "rules",
     rackBase: null, plan: null, tint: {}, save: null, onlyOwned: false,
-    pat: "", patBefore: true, patAfter: true, patMirror: false, patCan: false,      // Metaword Finder: the letters placed, and its options
+    pat: "", patShown: "", patBefore: true, patAfter: true, patMaxB: 0, patMaxA: 0, patMirror: false, patCan: false,      // Metaword Finder: the letters placed, and its options (patMax 0 is no limit)
   };
   /** The chosen quests as engine keys, most wanted first ("letter:x" for a use-this-letter quest). */
   const questKeys = () => S.quests.slice();
@@ -99,7 +100,11 @@
   // ------------------------------------------------------------------------------------------
   let metaPat = null, metaStarts = null;
   const metaPattern = () => (metaPat && metaPat.text === S.pat ? metaPat : (metaPat = E.patternOf(S.pat)));
-  const metaOpts = () => ({ pattern: metaPattern(), patStart: !S.patBefore, patEnd: !S.patAfter, patMirror: S.patMirror });
+  /** Room beside the placed letters for the engine: true for none, a number for at most that many spaces, false for any amount. */
+  const patB = () => (!S.patBefore ? true : S.patMaxB > 0 ? S.patMaxB : false), patA = () => (!S.patAfter ? true : S.patMaxA > 0 ? S.patMaxA : false);
+  const metaOpts = () => ({ pattern: metaPattern(), patStart: patB(), patEnd: patA(), patMirror: S.patMirror });
+  /** The letters placed as the field shows them: capitals, with ? or _ for a gap as typed. */
+  const patText = () => S.patShown || S.pat.toUpperCase();
   /** First letters the rack can start a building with now, as counts of towers and harvesters: { a: 12, ... }. Null with no tiles. */
   function rackStarts() {
     if (!E.rackOf(S.rack).size) return null;
@@ -136,16 +141,22 @@
     }
     return h;
   }
+  /** The room limits in words, for the line above the list: " with up to 2 spaces before and none after". */
+  function roomText() {
+    const one = (on, max, side) => (!on ? `none ${side}` : max > 0 ? `up to ${max} ${max === 1 ? "space" : "spaces"} ${side}` : "");
+    const parts = [one(S.patBefore, S.patMaxB, "before"), one(S.patAfter, S.patMaxA, "after")].filter(Boolean);
+    return parts.length ? " with " + parts.join(" and ") : "";
+  }
   function metaEmptyHtml() {
     return `<div class="empty"><h2>Spell a word with your buildings</h2>
       <p>Three or more buildings in a row make a <b>metaword</b> when their first letters spell a word, read left to right or top to bottom. Every building in the row then gains half of that word's bonuses.</p>
-      <p>Type the first letter of each building you have placed, in order, with <b>_</b> or a space for each empty space between them. <b>B_TH</b> finds BATH and BOTH, and longer rows such as BATHS and SABBATH that need more buildings at either end.</p>
+      <p>Type the first letter of each building you have placed, in order, with <b>?</b> or <b>_</b> for each empty space between them. <b>B_TH</b> finds BATH and BOTH, and longer rows such as BATHS and SABBATH that need more buildings at either end. <b>???</b> is three empty spaces: every word a row there could spell.</p>
       <div class="try"><span class="lab" style="align-self:center;font-size:11px;font-weight:700;color:#68718a">TRY</span>
-      ${["b_th", "t_w_r", "qu", "f__st"].map((x) => `<button type="button" class="chip" data-pat="${x}">${x.toUpperCase()}</button>`).join("")}</div></div>`;
+      ${["???", "b_th", "t_w_r", "qu", "f__st"].map((x) => `<button type="button" class="chip" data-pat="${x}">${x.toUpperCase()}</button>`).join("")}</div></div>`;
   }
   /** Nothing fits: say which limit is in the way and how many words fit without it. */
   function metaNoneHtml() {
-    const shown = esc(S.pat.toUpperCase()), n = (x) => `<b>${x.toLocaleString("en-US")}</b> ${x === 1 ? "word fits" : "words fit"}`;
+    const shown = esc(patText()), n = (x) => `<b>${x.toLocaleString("en-US")}</b> ${x === 1 ? "word fits" : "words fit"}`;
     const plain = E.search(db, metaOpts()).ids.length, open = E.search(db, { pattern: metaPattern(), patMirror: S.patMirror }).ids.length;
     let text, btns = "";
     if (plain > 0 && S.patCan && metaStarts && !filtersActive()) {
@@ -155,14 +166,14 @@
       text = `No word that fits ${shown} passes your filters. Without the filters ${n(plain)}.`;
       btns = `<button type="button" class="btn" data-act="reset-filters">Reset filters</button>`;
     } else if (open > 0) {
-      text = `No word fits ${shown} with the row closed on that side. With room to add on both sides ${n(open)}.`;
-      btns = `<button type="button" class="btn" data-act="pat-open">Allow room on both sides</button>`;
-    } else text = `No word of 3 or more letters has the letters ${shown} in those places.`;
+      text = `No word fits ${shown} with ${!S.patBefore || !S.patAfter ? "the row closed on that side" : "that little room beside it"}. With any amount of room on both sides ${n(open)}.`;
+      btns = `<button type="button" class="btn" data-act="pat-open">Allow any room on both sides</button>`;
+    } else text = `No word of 3 or more letters ${metaPattern().fixed ? `has the letters ${shown} in those places` : `fits ${shown}`}.`;
     return `<div class="empty"><h2>No words</h2><p>${text}</p>${btns ? `<div class="jump">${btns}</div>` : ""}</div>`;
   }
   /** In a word's details: which of its letters are placed, which are still to build, and what the rack can start. */
   function metaDetailHtml(r) {
-    const pat = metaPattern(), f = pat.fixed ? E.fitWord(r.word, pat, !S.patBefore, !S.patAfter, S.patMirror) : null;
+    const pat = metaPattern(), f = pat.len ? E.fitWord(r.word, pat, patB(), patA(), S.patMirror) : null;
     const gain = `<p>As a metaword it gives every building in its row half of ${r.kind === "Q" || r.kind === "A" ? "what this modifier adds" : "this word's bonuses over a plain building, and half of its specials"}, before talents and relics.</p>`;
     if (!f) return `<div class="d-sec"><h3>As a metaword</h3>${gain}</div>`;
     const P = f.reversed ? pat.back : pat, need = metaNeeds(r.word, f);
@@ -215,13 +226,14 @@
 
   function cardHtml(i, rules, rackSize) {
     const r = E.record(db, i), loadout = S.mode === "loadout";
-    const fit = S.mode === "meta" ? E.fitWord(r.word, metaPattern(), !S.patBefore, !S.patAfter, S.patMirror) : null;
+    const fit = S.mode === "meta" ? E.fitWord(r.word, metaPattern(), patB(), patA(), S.patMirror) : null;
     const meta2 = fit ? `${r.length - (fit.reversed ? metaPattern().back : metaPattern()).fixed} to build${fit.reversed ? " · backwards" : ""}` : loadout
       ? `<span class="tdot" style="--tc:var(${TIER_COLOR[r.tier]})">${esc(meta.tiers[r.tier].name)}</span>`
       : `${r.length} · ${r.points} pts${rackSize && r.length === rackSize ? ' <span class="all">ALL TILES</span>' : ""}`;
+    const sp = SP && SP.of(r.word);
     const star = S.save && S.save.mastery[r.word] === 7 ? ' <span class="star" title="Mastered">★</span>' : "", own = loadout && S.save && S.save.unlocked.has(r.word) ? ' <span class="own" title="In your collection">owned</span>' : "";
     const card = `<button type="button" class="card ${KIND_CLASS(r)}" data-i="${i}"${i === S.sel ? ' aria-current="true"' : ""}>` +
-      `<span class="blk" aria-hidden="true">${r.word.charAt(0)}</span><span class="w">${fit ? metaWordHtml(r.word, fit) : r.word}${star}${own}</span><span class="meta">${meta2}</span>` +
+      `<span class="blk" aria-hidden="true">${r.word.charAt(0)}</span><span class="w">${fit ? metaWordHtml(r.word, fit) : r.word}${star}${own}</span>${sp ? SP.flag(sp) : ""}<span class="meta">${meta2}</span>` +
       `<span class="st">${statBits(r, rules)}</span></button>`;
     if (loadout || fit) return card;
     return `<div class="cardw">${card}<button type="button" class="rm" data-rm="${i}" title="Take the letters of ${r.word.toUpperCase()} off the rack, as if you had played it">Remove these letters</button></div>`;
@@ -234,7 +246,7 @@
     const out = $("out"), status = $("status");
     renderPlan();
     const metaMode = S.mode === "meta";
-    if (metaMode && !metaPattern().fixed) {
+    if (metaMode && !metaPattern().len) {
       last = { ids: new Int32Array(0), blocked: 0 };
       for (const k of "THM") $("n-" + k).textContent = "0";
       status.textContent = "";
@@ -272,13 +284,14 @@
     const groups = { T: [], H: [], M: [] };
     for (let k = 0; k < ids.length; k++) { const kd = db.kind[ids[k]]; groups[kd === 0 ? "T" : kd === 1 ? "H" : "M"].push(ids[k]); }
     for (const k of "THM") $("n-" + k).textContent = groups[k].length.toLocaleString("en-US");
-    if (metaMode) status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word fits" : "words fit"} <b>${esc(S.pat.toUpperCase())}</b>. Grey letters are placed and underlined letters are still to build` +
+    if (metaMode) status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word fits" : "words fit"} <b>${esc(patText())}</b>${roomText()}. ` +
+      (metaPattern().fixed ? "Grey letters are placed and underlined letters are still to build" : "No letter is placed yet, so every letter is still to build") +
       (metaStarts ? "; a red one starts no building your rack can spell now." : ".");
     else status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word" : "words"} from <b>${esc(S.rack.toUpperCase())}</b>` +
       (last.blocked ? `. ${last.blocked.toLocaleString("en-US")} more are refused by the level's rules.` : ".");
     if (!ids.length) { out.innerHTML = metaMode ? metaNoneHtml() : noWordsHtml(); return; }
     const names = { T: "Towers", H: "Harvesters", M: "Modifiers" };
-    let h = '<div class="cols">';
+    let h = sponsorRow(ids) + '<div class="cols">';
     for (const k of "THM") {
       const g = groups[k];
       if (!g.length) continue;
@@ -391,7 +404,8 @@
     $("d-title").textContent = r.kind === "T" ? (r.cursed ? "Cursed tower" : "Tower") : r.kind === "H" ? "Harvester" : "Modifier";
     let h = `<div class="${kc}"><div class="d-head"><div><h3 class="d-word"${r.length > 10 ? ' style="font-size:19px"' : ""}>${r.word}</h3>` +
       `<p class="d-kind">${esc(r.cursed ? "cursed tower" : r.kindName)} · ${r.length} letters · ${r.points} letter points · strength ${fmt(r.budget, 1)}</p></div>` +
-      `<span class="blk big" aria-hidden="true">${r.word.charAt(0)}</span></div>`;
+      `<span class="blk big" aria-hidden="true">${r.word.charAt(0)}</span>${SP && SP.of(r.word) ? SP.flag(SP.of(r.word), "big") : ""}</div>`;
+    h += sponsorHtml(r, "top") || sponsorHtml(r, "offer");
     if (S.mode === "meta") h += metaDetailHtml(r);
     if (r.kind === "T") {
       h += `<dl class="stats"><dt>HP</dt><dd>${fmt(r.health)}${d(r.health, B.T.h)}</dd><dt>Armor</dt><dd>${fmt(r.armor)}${d(r.armor, B.T.a)}</dd>` +
@@ -451,6 +465,35 @@
     h += `<a class="btn ghost" style="text-decoration:none" href="https://en.wiktionary.org/wiki/${r.word}" target="_blank" rel="noopener">Definition</a></div></div>`;
     body.innerHTML = h;
     $("detail").classList.add("open");
+  }
+
+  /** The sponsored words among the results, in the order the results are in, as one row above the columns.
+      The columns themselves are never reordered for a sponsor. */
+  let sponMark = null;
+  function sponsorRow(ids) {
+    const d = SP && SP.data;
+    if (!d) return "";
+    if (!sponMark) { sponMark = new Uint8Array(db.words.length); for (const w of Object.keys(d.words)) if (db.index.has(w)) sponMark[db.index.get(w)] = 1; }
+    const hit = [];
+    for (let k = 0; k < ids.length; k++) if (sponMark[ids[k]]) hit.push(ids[k]);
+    if (!hit.length) return "";
+    const show = hit.slice(0, 10);
+    return `<p class="spon-row"><span>Sponsored words here</span>${show.map((i) => `<button type="button" class="spon-chip" data-i="${i}">${SP.flag(SP.of(db.words[i]))}<span>${db.words[i]}</span></button>`).join("")}` +
+      `${hit.length > show.length ? `<span>and ${hit.length - show.length} more</span>` : ""}</p>`;
+  }
+
+  /** A sponsored word names its sponsor under the heading. Any other word offers the flag, when sponsoring is open. */
+  function sponsorHtml(r, where) {
+    const sp = SP && SP.of(r.word);
+    if (where === "top") {
+      if (!sp) return "";
+      const one = (x) => (x.name ? (x.url ? `<a href="${esc(x.url)}" target="_blank" rel="sponsored noopener">${esc(x.name)}</a>` : `<b>${esc(x.name)}</b>`) : "a player who gave no name");
+      return `<div class="spon"${sp.color ? ` style="--fc:${sp.color}"` : ""}><p class="spon-who">Sponsored by ${[sp, ...sp.also].map(one).join(", ")}${sp.kind ? ` <span class="spon-kind">${esc(sp.kind)}</span>` : ""}</p>` +
+        `${sp.line ? `<p class="spon-line">${esc(sp.line)}</p>` : ""}</div>`;
+    }
+    if (sp || !SP || !SP.open()) return "";
+    return `<details class="spon-offer"><summary>${SP.flag({ name: "", color: "" })} Sponsor this word for ${SP.price()}</summary><p>A small flag goes on ${r.word.toUpperCase()} for everyone who looks it up, with your name if you give one. A flag does not change a word's stats or where it sorts.</p>` +
+      `${SP.offer(r.word, "sp-d")}<p class="spon-fine"><a href="sponsors.html">How sponsoring works</a></p></details>`;
   }
 
   /** Word mastery: what a mastered copy of the word is built with, and the three goals that master it. */
@@ -789,6 +832,59 @@
     const names = qs.map((q) => `${q.title.replace("<WORD>", "a named word")} (${q.pool} quest): ${q.tip}`).join(" | ");
     return `Words with ${what}.` + (names ? " " + names : "") + (k === "class" ? " No word has three classes alone; modifiers add the rest." : "");
   }
+  // ------------------------------------------------------------------------------------------
+  // Mystery Word look-up. The quest shows a definition and the word's length. data/mystery.txt holds, for each
+  // word the quest can ask for, the distinct words of its definition cut to 6 letters (tools/build_mystery.py),
+  // so a few words typed from the definition find the word. The definitions themselves are not on the site.
+  // ------------------------------------------------------------------------------------------
+  let mystery = null, mysteryLoading = null;
+  const defLook = { text: "", len: 0 };
+  function loadMystery() {
+    if (mystery) return Promise.resolve(mystery);
+    if (!mysteryLoading) mysteryLoading = fetch("data/mystery.txt" + (CFG.dataVersion ? "?v=" + CFG.dataVersion : "")).then((r) => { if (!r.ok) throw new Error("mystery " + r.status); return r.text(); }).then((t) => {
+      const lines = t.split("\n").filter(Boolean), stop = new Set(lines[0].split(" ").slice(1));
+      mystery = { stop, list: lines.slice(1).map((l) => { const a = l.split(" "); return { word: a[0], stems: a.slice(1) }; }) };
+      return mystery;
+    }).catch((e) => { mysteryLoading = null; throw e; });
+    return mysteryLoading;
+  }
+  /** The words typed from a definition, as the index keeps them: lower case, common words out, 6 letters at most. */
+  function defTokens(text, M) {
+    const out = [];
+    for (const w of String(text).toLowerCase().match(/[a-z]+/g) || []) { if (w.length >= 2 && !M.stop.has(w) && !out.includes(w.slice(0, 6))) out.push(w.slice(0, 6)); }
+    return out;
+  }
+  /** Quest words ranked by how many of the typed words their definition has: [{ word, hit, of }], best first. */
+  function defMatches(text, len, M) {
+    const toks = defTokens(text, M), out = [];
+    if (!toks.length) return out;
+    for (const e of M.list) {
+      if (len && e.word.length !== len) continue;
+      let hit = 0, whole = 0;
+      for (const t of toks) {
+        if (e.stems.includes(t)) { hit++; whole++; }
+        else if (t.length < 6 && e.stems.some((s) => s.startsWith(t))) hit++;      // a word still being typed
+      }
+      if (hit) out.push({ word: e.word, hit, whole, of: toks.length, n: e.stems.length });
+    }
+    return out.sort((a, b) => b.hit - a.hit || b.whole - a.whole || a.n - b.n || (a.word < b.word ? -1 : 1));
+  }
+  function renderDef() {
+    const box = $("q-def-out");
+    if (!box) return;
+    for (const b of $("q-def-len").children) b.setAttribute("aria-pressed", +b.dataset.v === defLook.len ? "true" : "false");
+    if (!defLook.text.trim()) { box.innerHTML = ""; return; }
+    if (!mystery) { box.innerHTML = `<p class="hint">Loading the look-up.</p>`; loadMystery().then(renderDef).catch(() => { box.innerHTML = `<p class="hint">The look-up could not be loaded. Reload the page to try again.</p>`; }); return; }
+    const all = defMatches(defLook.text, defLook.len, mystery), toks = defTokens(defLook.text, mystery);
+    if (!toks.length) { box.innerHTML = `<p class="hint">Those are all common words. Add one that is particular to the definition.</p>`; return; }
+    if (!all.length) { box.innerHTML = `<p class="hint">No Mystery Word's definition has ${toks.length === 1 ? "that word" : "any of those words"}. Check the spelling, or try other words from it.</p>`; return; }
+    const best = all[0].hit, top = all.filter((m) => m.hit === best), show = top.slice(0, 8);
+    const canSpell = (w) => E.rackOf(S.rack).size > 0 && E.search(db, { rack: S.rack, starts: w, minLen: w.length, maxLen: w.length }).ids.some((i) => db.words[i] === w);
+    const head = top.length === 1 && best === toks.length ? "One word fits:" : best === toks.length ? `${top.length} words have ${toks.length === 1 ? "that word" : "all " + toks.length + " words"}; add another to narrow them:` : `Closest, with ${best} of your ${toks.length} words:`;
+    box.innerHTML = `<p class="hint">${head}</p><div class="defwords">${show.map((m) => `<button type="button" class="chip q" data-defword="${m.word}" aria-pressed="${S.quests.includes("word:" + m.word) ? "true" : "false"}" title="Make ${m.word.toUpperCase()} a quest">${m.word.toUpperCase()}${canSpell(m.word) ? ' <small>on your rack</small>' : ""}</button>`).join("")}</div>` +
+      (top.length > show.length ? `<p class="hint">and ${top.length - show.length} more.</p>` : "");
+  }
+
   const QUEST_GROUPS = [["Length", ["len3", "len4", "len5", "len6", "len7", "w7p", "w8p", "w12p"]], ["Repeats", ["triple", "quad", "pairs", "bookend", "palin"]],
     ["Letters", ["pts", "yonly", "vowelheavy"]], ["Named", ["goal", "mystery", "cursed", "class"]]];
   /** The Quests tab: the player's quests in order of want, and the list to add from. */
@@ -805,6 +901,7 @@
       `<button type="button" class="chip q" data-quest="${k}" aria-pressed="${S.quests.includes(k) ? "true" : "false"}" title="${esc(questTip(k))}">${esc(questLabel(k))}</button>`).join("")}</div>`).join("");
     for (const b of $("q-mode").children) b.setAttribute("aria-pressed", (b.dataset.v === "all") === S.questAll ? "true" : "false");
     $("q-keep").checked = S.questKeep;
+    renderDef();
   }
   function setSide(side) {
     S.side = side === "quests" || (side === "game" && !$("st-game").hidden) ? side : "rules";
@@ -842,7 +939,9 @@
     document.body.classList.add("mode-" + S.mode);
     for (const t of document.querySelectorAll(".tabs button")) t.setAttribute("aria-selected", t.dataset.mode === S.mode);
     if (S.mode !== "rack") hideSplash();
-    $("pat").value = S.pat.toUpperCase(); $("pat-before").checked = S.patBefore; $("pat-after").checked = S.patAfter; $("pat-mirror").checked = S.patMirror; $("pat-can").checked = S.patCan;
+    if (S.mode === "meta" && !S.pat) { S.patShown = "???"; S.pat = E.patternOf(S.patShown).text; }      // a blank Metaword Finder starts from three empty spaces
+    $("pat").value = patText(); $("pat-before").checked = S.patBefore; $("pat-after").checked = S.patAfter; $("pat-mirror").checked = S.patMirror; $("pat-can").checked = S.patCan;
+    paintRoom();
     renderSort(); renderChips(); renderLevel(); update();
   }
   /** Every filter off. The player's quests stay listed and go on deciding the order; they stop hiding words. */
@@ -874,9 +973,9 @@
       if (S.mode === "loadout") p.set("m", "l");
       if (S.mode === "meta") {
         p.set("m", "p");
-        if (S.pat) p.set("p", S.pat);
-        if (!S.patBefore) p.set("pb", "0");
-        if (!S.patAfter) p.set("pa", "0");
+        if (S.pat && S.patShown !== "???") p.set("p", (S.patShown || S.pat).toLowerCase());      // three empty spaces is what a bare link opens with
+        if (!S.patBefore) p.set("pb", "0"); else if (S.patMaxB > 0) p.set("pb", String(S.patMaxB));
+        if (!S.patAfter) p.set("pa", "0"); else if (S.patMaxA > 0) p.set("pa", String(S.patMaxA));
         if (S.patMirror) p.set("pm", "1");
         if (S.patCan) p.set("pc", "1");
       }
@@ -896,7 +995,8 @@
     const p = new URLSearchParams(location.hash.slice(1));
     if (p.get("m") === "l") S.mode = "loadout";
     if (p.get("m") === "p") S.mode = "meta";
-    S.pat = E.patternOf(p.get("p")).text; S.patBefore = p.get("pb") !== "0"; S.patAfter = p.get("pa") !== "0"; S.patMirror = p.get("pm") === "1"; S.patCan = p.get("pc") === "1";
+    S.pat = E.patternOf(p.get("p")).text; S.patShown = patClean(p.get("p") || ""); S.patBefore = p.get("pb") !== "0"; S.patAfter = p.get("pa") !== "0"; S.patMirror = p.get("pm") === "1"; S.patCan = p.get("pc") === "1";
+    S.patMaxB = roomNum(p.get("pb")); S.patMaxA = roomNum(p.get("pa"));
     if (p.get("r")) S.rack = cleanRack(p.get("r"));
     if (p.get("lv")) S.level = E.cleanWord(p.get("lv"));
     if (p.get("lo")) S.loadout = p.get("lo").split(".").map(E.cleanWord).filter(Boolean).slice(0, 5);
@@ -906,15 +1006,27 @@
     if (ql && !S.quests.includes("letter:" + ql)) S.quests.push("letter:" + ql);
     S.questAll = p.get("qa") === "1"; S.questKeep = p.get("qk") !== "0"; S.adjacent = p.get("dd") === "1";
     if (S.quests.length) S.sort = "quests";
+    S.want = E.cleanWord(p.get("w"));                        // w=word opens that word's details (links from the sponsors page)
   }
 
   function update() {
     render(); renderSlots(); saveHash();
   }
-  /** The letters placed changed (typed, or a sample picked). The field shows them in capitals with _ for a gap. */
+  /** What the letters field shows: capitals, ? and _ kept as typed, other gap marks written as _, at most 15. */
+  const patClean = (t) => String(t == null ? "" : t).toUpperCase().replace(/[ .*-]/g, "_").replace(/[^A-Z_?]/g, "").slice(0, 15);
+  /** A room limit from a field or a link: 1 to 14 spaces, or 0 for no limit. */
+  const roomNum = (v) => { const n = Math.floor(+v); return n >= 1 && n <= 14 ? n : 0; };
+  /** The limit boxes show beside a ticked "room" box and read empty when there is no limit. */
+  function paintRoom() {
+    for (const [box, num, on, max] of [["pat-before", "pat-maxb", S.patBefore, S.patMaxB], ["pat-after", "pat-maxa", S.patAfter, S.patMaxA]]) {
+      $(box).checked = on; $(num).parentNode.hidden = !on;
+      if (document.activeElement !== $(num)) $(num).value = max > 0 ? String(max) : "";
+    }
+  }
+  /** The letters placed changed (typed, or a sample picked). The field shows them in capitals with ? or _ for a gap. */
   function setPat(text, typing) {
-    S.pat = E.patternOf(text).text;
-    const el = $("pat"), shown = S.pat.toUpperCase();
+    S.patShown = patClean(text); S.pat = E.patternOf(S.patShown).text;
+    const el = $("pat"), shown = S.patShown;
     if (el.value !== shown) { const at = el.selectionStart; el.value = shown; if (typing && at != null) el.setSelectionRange(at, at); }
     S.shown.T = S.shown.H = S.shown.M = PAGE;
     if (!typing) el.focus();
@@ -931,6 +1043,7 @@
     if (S.level && !(db.index.has(S.level) && db.isLevel[db.index.get(S.level)])) S.level = "";
     $("lv-name").value = S.level.toUpperCase();
     renderRack(); setMode(S.mode);
+    if (S.want && db.index.has(S.want)) { S.sel = db.index.get(S.want); renderDetail(); }
   }
 
   // ------------------------------------------------------------------------------------------
@@ -1207,7 +1320,7 @@
       else if (b.dataset.rack) setRack(b.dataset.rack, { focus: true });
       else if (b.dataset.pat) setPat(b.dataset.pat);
       else if (b.dataset.act === "pat-can-off") { S.patCan = false; $("pat-can").checked = false; update(); }
-      else if (b.dataset.act === "pat-open") { S.patBefore = S.patAfter = true; $("pat-before").checked = $("pat-after").checked = true; update(); }
+      else if (b.dataset.act === "pat-open") { S.patBefore = S.patAfter = true; S.patMaxB = S.patMaxA = 0; paintRoom(); update(); }
       else if (b.dataset.rm) removeWord(+b.dataset.rm);
       else if (b.dataset.plan !== undefined) { S.plan = { kinds: b.dataset.plan }; render(); }
       else if (b.dataset.act === "plan-close") { S.plan = null; render(); }
@@ -1219,7 +1332,13 @@
       else if (b.dataset.i) { S.sel = +b.dataset.i; for (const c of document.querySelectorAll('.card[aria-current="true"]')) c.removeAttribute("aria-current"); if (b.classList.contains("card")) b.setAttribute("aria-current", "true"); renderDetail(); }
     });
     // quests tab
-    document.querySelector(".sidetabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setSide(b.dataset.side); });
+    // On a narrow screen the panels under these tabs are folded away, so a tab opens its panel and a second press folds it again.
+    document.querySelector(".sidetabs").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      const lv = $("level"), fold = window.matchMedia("(max-width: 900px)").matches, same = lv.classList.contains("open") && S.side === b.dataset.side;
+      setSide(b.dataset.side);
+      if (fold) { lv.classList.toggle("open", !same); $("lv-toggle").setAttribute("aria-expanded", !same); }
+    });
     $("side-game").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) { S.sel = +b.dataset.i; renderDetail(); } });
     $("side-quests").addEventListener("click", (e) => {
       const b = e.target.closest("button");
@@ -1230,6 +1349,12 @@
       else if (b.dataset.qdown) move(+b.dataset.qdown, +b.dataset.qdown + 1);
       else if (b.dataset.qdel) { S.quests.splice(+b.dataset.qdel, 1); questsChanged(); }
       else if (b.parentNode.id === "q-mode") { S.questAll = b.dataset.v === "all"; questsChanged(); }
+      else if (b.parentNode.id === "q-def-len") { defLook.len = +b.dataset.v; renderDef(); }
+      else if (b.dataset.defword) {
+        const k = "word:" + b.dataset.defword, at = S.quests.indexOf(k);
+        if (at >= 0) S.quests.splice(at, 1); else { if (!S.quests.length) S.questKeep = true; S.quests.push(k); }
+        questsChanged();
+      }
       else if (b.id === "q-letter-add") addLetterQuest();
       else if (b.id === "q-word-add") addWordQuest();
       else if (b.id === "q-clear") { S.quests = []; S.questAll = false; S.questKeep = true; questsChanged(); }
@@ -1245,11 +1370,14 @@
     };
     $("q-word").addEventListener("keydown", (e) => { e.target.setCustomValidity(""); if (e.key === "Enter") addWordQuest(); });
     $("q-keep").addEventListener("change", (e) => { S.questKeep = e.target.checked; update(); });
+    $("q-def").addEventListener("input", (e) => { defLook.text = e.target.value; renderDef(); });
+    $("q-def").addEventListener("focus", () => { loadMystery().catch(() => {}); });
     $("stats-more").addEventListener("click", () => { S.allStats = !S.allStats; renderChips(); });
     $("tools-toggle").addEventListener("click", (e) => { const open = $("tools").classList.toggle("open"); e.currentTarget.textContent = open ? "Fewer filters" : "More filters"; e.currentTarget.setAttribute("aria-expanded", open); });
     $("reset").addEventListener("click", resetFilters);
     $("pat").addEventListener("input", (e) => setPat(e.target.value, true));
-    for (const [id, key] of [["pat-before", "patBefore"], ["pat-after", "patAfter"], ["pat-mirror", "patMirror"], ["pat-can", "patCan"]]) $(id).addEventListener("change", (e) => { S[key] = e.target.checked; S.shown.T = S.shown.H = S.shown.M = PAGE; update(); });
+    for (const [id, key] of [["pat-before", "patBefore"], ["pat-after", "patAfter"], ["pat-mirror", "patMirror"], ["pat-can", "patCan"]]) $(id).addEventListener("change", (e) => { S[key] = e.target.checked; S.shown.T = S.shown.H = S.shown.M = PAGE; paintRoom(); update(); });
+    for (const [id, key] of [["pat-maxb", "patMaxB"], ["pat-maxa", "patMaxA"]]) $(id).addEventListener("input", (e) => { S[key] = roomNum(e.target.value); S.shown.T = S.shown.H = S.shown.M = PAGE; update(); });
     const text = (id, key) => $(id).addEventListener("input", (e) => { S[key] = E.cleanWord(e.target.value); S.shown.L = PAGE * 2; update(); });
     text("f-starts", "starts"); text("f-ends", "ends"); text("f-contains", "contains");
     $("f-min").addEventListener("input", (e) => { S.minLen = +e.target.value || 0; update(); });
@@ -1297,6 +1425,7 @@
     $("s-clear").addEventListener("click", clear(["s-double", "s-unique", "s-max6", "s-ends", "s-vowel", "s-first"], []));
     // detail
     $("d-close").addEventListener("click", () => $("detail").classList.remove("open"));
+    if (SP) SP.wire($("d-body"));
     $("d-body").addEventListener("click", (e) => {
       const go = e.target.closest("button[data-lvgo]");
       if (go) { setLevel(go.dataset.lvgo); return; }
@@ -1584,9 +1713,11 @@
     $("fine-data").innerHTML = `Data from game build ${esc(meta.gameBuild || "?")}, read ${esc(meta.built)}. <a href="about.html">About and privacy</a>`;
     S.loadout = S.loadout.filter((w) => db.index.has(w) && db.isLevel[db.index.get(w)]);
     if (S.level && !(db.index.has(S.level) && db.isLevel[db.index.get(S.level)])) S.level = "";
+    if (S.want && db.index.has(S.want)) S.sel = db.index.get(S.want);
     setMode(S.mode);
     renderChips();
     startLink();
+    if (SP) SP.load().then((d) => { if (d) { render(); if (S.sel >= 0) renderDetail(); } });
     if (S.mode === "rack" && !S.rack && !S.splash && window.matchMedia && window.matchMedia("(pointer: fine)").matches) focusRack();
     fetch("data/levels.txt" + (CFG.dataVersion ? "?v=" + CFG.dataVersion : "")).then((r) => r.text()).then((t) => {
       levels = E.parseLevels(t, db);

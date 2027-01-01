@@ -1,6 +1,6 @@
 """Point the site at an address.
 
-    python tools/set_domain.py https://babblerack.com --index --cname babblerack.com
+    python tools/set_domain.py https://babbletiles.com --index --cname babbletiles.com
     python tools/set_domain.py https://aporia.institute/babble-rack            (unlisted: noindex, no CNAME)
 
 Writes tools/site.json, the address lines in docs/index.html, docs/CNAME (GitHub Pages reads the custom
@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("base", help="address the site is served at, e.g. https://babblerack.com")
+    ap.add_argument("base", help="address the site is served at, e.g. https://babbletiles.com")
     ap.add_argument("--index", action="store_true", help="allow search engines to list the site")
     ap.add_argument("--cname", default="", help="custom domain for docs/CNAME (leave out to remove the file)")
     a = ap.parse_args()

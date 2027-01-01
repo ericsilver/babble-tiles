@@ -23,7 +23,7 @@ PALETTE = ("Palette: deep navy #10182b, slate blue #46597f, pale blue-grey #dfe6
            "and one strong orange #f5821f for headline lettering. ")
 
 LOGO_TILES = (
-    "Logo design for a website named BABBLE RACK, shown on a flat deep navy background. "
+    "Logo design for a website named BABBLETILES, shown on a flat deep navy background. "
     "Top line: the word BABBLE spelled with six square cream-colored wooden letter tiles in a row, each tile holding one bold dark capital letter "
     "and a tiny point number in its lower right corner, like tiles from a word board game, sitting on a thin pale rack. "
     "Second line: the word RACK in very heavy orange sans-serif capitals drawn as solid three-dimensional block letters with a darker orange "
@@ -33,10 +33,10 @@ LOGO_TILES = (
     + PALETTE + "Spell every word exactly as given. No other text.")
 
 LOGO_TOWER = (
-    "Logo design for a website named BABBLE RACK, shown on a flat warm cream background. "
+    "Logo design for a website named BABBLETILES, shown on a flat warm cream background. "
     "Left: a simple emblem of a small round stone tower built from stacked square letter tiles; the visible tiles read R, A, C, K from top to bottom, "
     "one letter per tile, drawn in dark navy line work in the style of an old engraved book illustration with fine parallel hatching. "
-    "Right of the emblem: the words BABBLE RACK in very heavy orange sans-serif capitals with a short dark navy drop shadow to the lower right. "
+    "Right of the emblem: the words BABBLETILES in very heavy orange sans-serif capitals with a short dark navy drop shadow to the lower right. "
     "Under the words, in small navy capitals: UNOFFICIAL WORD FINDER FOR TOWERS OF BABBLE. "
     "Horizontal lockup, crisp vector feel, two colors plus cream, generous margins. "
     + PALETTE + "Spell every word exactly as given. No other text.")
@@ -47,10 +47,10 @@ ICON = (
     "letter tiles. Flat vector illustration, bold and simple enough to read at 32 pixels, no gradients, no other text. " + PALETTE)
 
 MOCK_RACK = (
-    "User interface design mockup for a desktop web page, 16:9, rendered flat and straight-on like a real screenshot. The page is BABBLE RACK, an unofficial "
+    "User interface design mockup for a desktop web page, 16:9, rendered flat and straight-on like a real screenshot. The page is BABBLETILES, an unofficial "
     "fan-made word finder for the game in the reference screenshots. Mirror the game's own interface so players recognize it at once, but make it a tool page, "
     "not a game map.\n"
-    "Top strip, navy: at left the site name BABBLE RACK in heavy orange block capitals, then a small pale label 'Unofficial word finder for Towers of Babble', "
+    "Top strip, navy: at left the site name BABBLETILES in heavy orange block capitals, then a small pale label 'Unofficial word finder for Towers of Babble', "
     "at right two tabs: RACK FINDER (active) and LOADOUT PLANNER.\n"
     "Upper left block, styled like the game's level header: a level name field showing CENSORABLE in orange capitals, under it 'Difficulty: Very Hard' and a "
     "'Level Mods:' list with two short bullet lines, for example 'Only words 5+ letters allowed' and 'Words must use the same letter twice'.\n"
@@ -65,10 +65,10 @@ MOCK_RACK = (
     "Crisp, flat, precise, realistic product UI. All text legible and spelled exactly as given.")
 
 MOCK_LOADOUT = (
-    "User interface design mockup for a desktop web page, 16:9, rendered flat and straight-on like a real screenshot. The page is the LOADOUT PLANNER of BABBLE RACK, "
+    "User interface design mockup for a desktop web page, 16:9, rendered flat and straight-on like a real screenshot. The page is the LOADOUT PLANNER of BABBLETILES, "
     "an unofficial fan-made tool for the game in the reference screenshots. Mirror the game's dark 'Level Preview' screen: a deep navy page, a pale panel at the "
     "left, large orange block-capital headings, pale blue sub-headings.\n"
-    "Top strip: site name BABBLE RACK in heavy orange block capitals, the label 'Unofficial word finder for Towers of Babble', and two tabs: RACK FINDER and "
+    "Top strip: site name BABBLETILES in heavy orange block capitals, the label 'Unofficial word finder for Towers of Babble', and two tabs: RACK FINDER and "
     "LOADOUT PLANNER (active).\n"
     "Left panel, pale grey-blue, titled 'All Buildings': a search box, a row of chips (Tower, Harvester, Wood, Ore, Crystal, Damage), then a row of eight "
     "difficulty chips labelled NORMAL, INTERMEDIATE, ADVANCED, HARD, VERY HARD, NIGHTMARE, ABYSSAL, VOID with the first four highlighted, and a long list of "
@@ -81,8 +81,8 @@ MOCK_LOADOUT = (
     "Typography: clean geometric sans-serif. " + PALETTE + "Crisp, flat, precise, realistic product UI. All text legible and spelled exactly as given.")
 
 MOCK_MOBILE = (
-    "User interface design mockup for a phone web page, 9:16, rendered flat and straight-on like a real screenshot. The page is BABBLE RACK, an unofficial fan-made "
-    "word finder for the game in the reference screenshot, laid out for a narrow screen. Navy top bar with the site name BABBLE RACK in heavy orange block capitals "
+    "User interface design mockup for a phone web page, 9:16, rendered flat and straight-on like a real screenshot. The page is BABBLETILES, an unofficial fan-made "
+    "word finder for the game in the reference screenshot, laid out for a narrow screen. Navy top bar with the site name BABBLETILES in heavy orange block capitals "
     "and two tabs, RACK and LOADOUT. Under it a light grey band holding a letter rack of nine cream square tiles (bold dark capital letters, tiny point numbers) "
     "that wraps to two rows, with small pill buttons SHUFFLE and CLEAR. Then a horizontally scrolling row of filter chips: TOWER, HARVESTER, MODIFIER, WOOD, ORE. "
     "Then a single-column list of result cards; each card has a chunky three-dimensional block letter at left, the word in bold capitals, and a line of stats "

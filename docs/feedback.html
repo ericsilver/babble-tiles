@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Improvable: send a correction or a request | Babbletiles</title>
+<meta name="description" content="How to report a wrong word, a wrong number or a misread rack on Babbletiles, and what has been checked already.">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://babbletiles.com/feedback.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="Improvable: send a correction or a request | Babbletiles">
+<meta property="og:description" content="How to report a wrong word, a wrong number or a misread rack on Babbletiles, and what has been checked already.">
+<meta property="og:image" content="https://babbletiles.com/og.png">
+<meta name="theme-color" content="#0d1220">
+<link rel="stylesheet" href="style.css?v=12">
+<script src="config.js"></script>
+</head>
+<body class="page">
+<header class="top">
+  <a class="brand" href="./" aria-label="Babbletiles home"><img src="logo.svg" alt="Babbletiles" width="316" height="34">
+  <span class="brand-sub">Unofficial word finder for <b>Towers of Babble</b></span></a>
+  <nav class="signs" aria-label="About this site">
+    <a class="vegas v-cheat" href="cheat.html" title="What the game's developer thinks of word finders"><span class="vegas-text">Cheat mode!</span></a>
+    <a class="vegas v-spon" href="sponsors.html" title="Sponsored words: what the flags are and how to sponsor one"><span class="vegas-text">Sponsored!</span></a>
+    <a class="vegas v-imp" href="feedback.html" title="Tell us what is wrong or missing"><span class="vegas-text">Improvable!</span></a>
+    <a class="vegas v-imi" href="https://github.com/ericsilver/babble-tiles" title="The source code on GitHub" rel="noopener"><span class="vegas-text">Imitable!</span></a>
+  </nav>
+  <nav class="links" aria-label="Pages" style="margin-left:auto"><a href="./">Word finder</a><a href="./#m=l">Loadout planner</a><a href="./#m=p">Metaword finder</a><a href="rules.html">Rules</a><a href="about.html">About</a></nav>
+</header>
+<main class="doc">
+
+<h1>Improvable</h1>
+<p class="lede">This site was written with an AI model and checked against the game's own code wherever the game's code could be run. The parts that could not be checked that way are the ones most likely to be wrong, and reports are the quickest way to fix them.</p>
+
+<h2 id="send">Where to send it</h2>
+<p><a class="btn" href="https://github.com/ericsilver/babble-tiles/issues/new?title=&body=What%20I%20did:%0A%0AWhat%20the%20site%20showed:%0A%0AWhat%20the%20game%20showed:%0A%0ALevel%20name:%0AScreen%20size%20(if%20the%20rack%20was%20misread):%0AGame%20build%20(bottom%20of%20the%20site):" rel="noopener">Open an issue on GitHub</a></p>
+<p>An issue needs a free GitHub account. <a href="https://github.com/ericsilver/babble-tiles/issues">Issues already open</a> show what is known.</p>
+<p id="contact" hidden>Or write to <a id="contact-link"></a>.</p>
+
+<h2 id="useful">Reports that help most</h2>
+<ul>
+<li><b>A word the site lists and the game refuses</b>, or the reverse. Give the level's name: every rule comes from it.</li>
+<li><b>A number that differs from the game's card</b>: damage, range, harvest amount, a special.</li>
+<li><b>A rack or level name read wrongly</b> from the game's window or a screenshot. Give the screen size and, if possible, attach the picture.</li>
+<li><b>A quest, level mod or relic the site does not handle.</b></li>
+<li><b>A phone or browser where the page does not work.</b></li>
+<li><b>Something missing</b> that would make the site more useful.</li>
+</ul>
+
+<h2 id="checked">What is checked already</h2>
+<ul>
+<li>The word rules are compared with the game's own rule check on about 285,000 word and level pairs.</li>
+<li>Level tiers, level mods, quests, hint order, relic offers and starting letters are compared with output from the game's own code, run offline.</li>
+<li>Reading the game's window was tested on the store screenshots and on a running game in one window size.</li>
+<li>Metaword rules were read from the game's code and not checked in a running game.</li>
+</ul>
+<p>The <a href="about.html">About</a> page lists the limits in full.</p>
+
+<h2 id="source">The source</h2>
+<p>The code, the tests and the tools that read the game's files are on <a href="https://github.com/ericsilver/babble-tiles">GitHub</a>. Fixes are welcome as pull requests.</p>
+<script>(function(){var c=(window.BR_CONFIG||{}).contact;if(!c)return;var a=document.getElementById("contact-link");a.textContent=c.replace(/^mailto:/,"");a.href=c;document.getElementById("contact").hidden=false;})();</script>
+
+</main>
+<div class="fine"><span>Unofficial fan tool. Not affiliated with or endorsed by Everybody House Games. Towers of Babble belongs to its owners.</span>
+<span>Follows the approach of <a href="https://sittch.github.io/TowersOfBabbleWordFinder/">Mootzfeldt's Word Finder</a>. Data from game build 27613489, read 2026-12-30.</span></div>
+<script>(function(){var c=window.BR_CONFIG||{};if(!c.adsenseClient)return;var s=document.createElement("script");s.async=true;s.crossOrigin="anonymous";s.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(c.adsenseClient);document.head.appendChild(s);})();</script>
+</body>
+</html>

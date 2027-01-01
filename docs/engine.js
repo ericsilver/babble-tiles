@@ -1,4 +1,4 @@
-/* Babble Rack engine: word data, rack matching, level rules and stat math.
+/* Babbletiles engine: word data, rack matching, level rules and stat math.
  * No DOM. Runs in the browser (window.BabbleEngine) and in Node (module.exports) for tests.
  * Rule semantics follow the game's own code; tools/test_engine.js checks them against answers
  * dumped from the installed game. */
@@ -517,12 +517,15 @@
     }
     return { text, len: text.length, fixed, mask, counts, code };
   }
+  /** Room beside the placed letters, as a count of spaces: true is none, a number is that many, anything else is no limit. */
+  const roomOf = (v) => (v === true ? 0 : typeof v === "number" && v >= 0 ? v : 99);
   /** Where the placed letters sit in a word: the first offset at which every placed letter lines up, or -1.
-      atStart means nothing can be added before the first placed space, atEnd nothing after the last. */
+      atStart says how much can be added before the first placed space and atEnd how much after the last:
+      true for nothing, a number for at most that many spaces, false for any amount. */
   function fitPattern(word, pat, atStart, atEnd) {
     const L = word.length, P = pat.len;
     if (L < P) return -1;
-    const lo = atEnd ? L - P : 0, hi = atStart ? 0 : L - P;
+    const lo = Math.max(0, L - P - roomOf(atEnd)), hi = Math.min(L - P, roomOf(atStart));
     for (let p = lo; p <= hi; p++) {
       let ok = true;
       for (let j = 0; j < P; j++) { const c = pat.code[j]; if (c >= 0 && word.charCodeAt(p + j) - 97 !== c) { ok = false; break; } }

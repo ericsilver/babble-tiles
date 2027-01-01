@@ -1,12 +1,16 @@
-# Babble Rack
+# Babbletiles
 
-Unofficial word finder and loadout planner for Towers of Babble (Everybody House Games, Steam app 4984400). A static site: no server code, no accounts, no build step for the pages themselves.
+**https://babbletiles.com**
 
-- `docs/` is the site. `index.html` holds the three modes (Rack Finder, Loadout Planner and Metaword Finder), `rules.html` is the rules reference, `about.html` covers data sources, limits and privacy.
+Unofficial word finder, loadout planner and metaword finder for Towers of Babble (Everybody House Games, Steam app 4984400). A static site: no server code, no accounts, no build step for the pages themselves.
+
+The site follows the approach of [Mootzfeldt's Towers of Babble Word Finder](https://sittch.github.io/TowersOfBabbleWordFinder/) ([source](https://github.com/Mootzfeldt/TowersOfBabbleWordFinder), MIT): read the game's own files and run the game's own level code offline, so the words, stats and rules shown are the game's. That finder came first. Sources are listed under [Credits and sources](#credits-and-sources).
+
+- `docs/` is the site. `index.html` holds the three modes (Rack Finder, Loadout Planner and Metaword Finder), `rules.html` is the rules reference, `about.html` covers data sources, limits and privacy, `cheat.html` gives the developer's view of word finders, `feedback.html` says how to report a mistake, and `sponsors.html` lists sponsored words.
 - `docs/engine.js` is the search, rule and quest code, and the solver behind Use Every Tile. `docs/app.js` is the interface.
 - `docs/reader.js` reads the rack and the level name from a shared game window or a screenshot, in the browser. `docs/reader-data.js` holds its letter shapes. Both load only when the reader is first used.
 - `docs/sim.js` is the game's draw, relic, letter-upgrade, hint, quest and mastery rules, ported from its code: a level's quests from its name, a Void level's starting letters and relic order, and the attempt's seed found from the starting letters. It loads on first need, with `docs/data/sim.json`.
-- `docs/data/` is built from an installed copy of the game: `words.txt` (195,281 words with the stats the game shows), `levels.txt` (118,428 levels with faction, terrain and mods), `meta.json` (tables, counts and the quest list), `sim.json` (relics, prices, upgrade table) and `mastery.txt` (the three mastery goal levels of every level word; fetched only when a visitor asks for a word's goals).
+- `docs/data/` is built from an installed copy of the game: `words.txt` (195,281 words with the stats the game shows), `levels.txt` (118,428 levels with faction, terrain and mods), `meta.json` (tables, counts and the quest list), `sim.json` (relics, prices, upgrade table), `mastery.txt` (the three mastery goal levels of every level word; fetched only when a visitor asks for a word's goals) and `mystery.txt` (a look-up index for the Mystery Word quest: for each word the quest can ask for, the distinct words of its definition cut to six letters; the definitions themselves are not copied). `sponsors.json` holds the sponsored words and the prices.
 - `tools/` rebuilds the data, the text pages and the logo, and tests the engine, the reader, the ported rules and the page.
 - `build/` is scratch output from the extractor and is not committed.
 
@@ -24,10 +28,15 @@ Windows, with the game installed through Steam, Python 3 and Node:
 
     powershell -ExecutionPolicy Bypass -File tools\extract\extract.ps1
     python tools\build_data.py --extract build\extract
+    python tools\build_mystery.py --game "<...>\Towers of Babble"
     python tools\build_pages.py
     node tools\test_engine.js
     node tools\test_sim.js
+    node tools\test_reader.js
+    python tools\test_sponsors.py
     node tools\test_ui.js               (with the local server running)
+
+`tools\update\check_game.ps1` runs these steps by itself when Steam has installed a new build; see `tools\update\README.md`.
 
 `build_pages.py` calls Node once, to count secret classes with the engine.
 
@@ -95,6 +104,11 @@ The page has a Game tab that appears only when a companion program on the same c
 
 `tools/make_logo.py` draws the current logo, favicon and share image from block letters defined in the script. `tools/gen_design.py` asks the Gemini image model for alternative logos and page mockups and saves them to `design/`; it needs `GEMINI_API_KEY` and a funded Gemini project.
 
-## Credits
+## Credits and sources
 
-Towers of Babble and its data belong to Everybody House Games. Stat formulas follow the Steam guide "Stats and technical info" by BadPiggy1024. Running the game's level code offline follows the approach of Mootzfeldt's TowersOfBabbleWordFinder (MIT).
+- **Approach:** [Mootzfeldt's Towers of Babble Word Finder](https://github.com/Mootzfeldt/TowersOfBabbleWordFinder) (MIT), hosted at https://sittch.github.io/TowersOfBabbleWordFinder/. Reading the game's files and running its level code offline follows that project. It also covers relics and semantic bonuses in a word's stats, which this site does not.
+- **Stat formulas:** the Steam guide [Stats and technical info](https://steamcommunity.com/sharedfiles/filedetails/?id=3846138119) by BadPiggy1024.
+- **Game data:** read from an installed copy of Towers of Babble by the tools in `tools/extract/`. Towers of Babble, its word list and its data belong to Everybody House Games. The developer regards word finders as cheating and has said the team will not enforce against them ([Steam discussion, December 9, 2026](https://steamcommunity.com/app/4984400/discussions/0/564801048991120255/)); see `docs/cheat.html`.
+- **Code:** written with Claude (Anthropic's AI model), directed by the repository's owner.
+
+The repository was named `babble-rack` until January 2027; GitHub forwards the old address.

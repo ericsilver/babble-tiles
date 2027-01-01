@@ -1,4 +1,4 @@
-/* Babble Rack sim: the game's random streams and what is drawn from them, ported from the game's code.
+/* Babbletiles sim: the game's random streams and what is drawn from them, ported from the game's code.
  * No DOM and no network. Runs in the browser (window.BabbleSim) and in Node (module.exports).
  * tools/test_sim.js checks every part against answers produced by the installed game's own code
  * (tools/extract/SimDump.cs).
