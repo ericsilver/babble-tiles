@@ -5,7 +5,6 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Babbletiles: word finder and loadout planner for Towers of Babble</title>
 <meta name="description" content="Share your rack from the game window or type your letters, and see every tower, harvester and modifier you can spell in Towers of Babble, sorted by the quests you want and filtered by the level's rules. Unofficial fan tool.">
-<meta name="robots" content="noindex">
 <link rel="canonical" href="https://babbletiles.com/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -15,7 +14,7 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body class="mode-rack">
 
@@ -177,8 +176,8 @@
         <button class="more tools-toggle" type="button" id="tools-toggle" aria-expanded="false">More filters</button>
       </div>
       <div class="line only-loadout">
-        <span class="lab">Level needed to unlock</span>
-        <span class="chips" id="tiers" role="group" aria-label="Difficulty of the word's own level"></span>
+        <span class="lab">Difficulty</span>
+        <span class="chips" id="tiers" role="group" aria-label="Which buildings to list: one difficulty of the word's own level, all of them, or your favorites"></span>
         <label class="lab">My rank <select id="rank" aria-label="My rank"></select></label>
       </div>
       <!-- The planner lists towers and harvesters together, so its stat filter is here. The Rack Finder and the Metaword Finder have one in each column. -->
@@ -305,7 +304,13 @@
     <h2>Loadout</h2>
     <p class="hint" style="color:#94a2c4;margin:0">Starting buildings you bring into a level. Slots open at ranks 0, 2, 3, 6 and 7.</p>
   </div>
-  <div><div class="slots" id="slots"></div></div>
+  <div class="slotcol">
+    <div class="slots" id="slots"></div>
+    <div class="l-addrow">
+      <input type="text" id="l-add" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="15" placeholder="Add a building by name" aria-label="Add a building to the loadout by name">
+      <ul class="sugg up" id="l-sugg" hidden></ul>
+    </div>
+  </div>
   <div class="opts">
     <div class="row"><button class="btn ghost" type="button" id="l-clear">Clear</button><button class="btn" type="button" id="l-copy">Copy link</button><button class="btn ghost" type="button" id="l-save" title="Open the game's save.json to mark the buildings you have unlocked and mastered. The file is read in your browser and is not uploaded. It is in %USERPROFILE%\AppData\LocalLow\EHG\TowersOfBabble.">Load my save</button><input type="file" id="save-file" accept=".json,application/json" hidden></div>
     <div class="row" id="own-row" hidden><label><input type="checkbox" id="own-only"> Only buildings I have unlocked</label></div>
@@ -332,6 +337,6 @@
 <script src="engine.js?v=9"></script>
 <script src="semantic.js?v=1"></script>
 <script src="sponsors.js?v=2"></script>
-<script src="app.js?v=24"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>

@@ -61,7 +61,7 @@ def page(title, desc, path, body, cls="page"):
 <meta property="og:description" content="{e(desc)}">
 <meta property="og:image" content="{DOMAIN}/og.png">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 <script src="config.js"></script>
 </head>
 <body class="{cls}">
@@ -635,6 +635,8 @@ def about_page():
 <p>Opened from a web server on your own computer (an address starting with localhost or 127.0.0.1), the page also asks that computer for a companion program at 127.0.0.1:8766. The public site never makes that request.</p>
 <p>Sponsoring a word happens on Venmo, not on this site. The name written in the payment note is shown beside the word's flag; nothing else from the payment is published. <a href="sponsors.html">How sponsoring works</a>.</p>
 <p>The site has no accounts and sets no cookies of its own. The web host receives the usual request data for any web page: IP address, browser type and the page requested.</p>
+<p>Favorites are kept in your browser's own storage on the device where you starred them. They are not sent to a server, and clearing the browser's site data removes them.</p>
+<p id="fav-count" hidden>The count of players who have starred a word is kept by a counting service outside this site. The first time your browser stars a word, it tells that service which word it was, and the service receives the usual request data with it. Opening a word's details asks the service for that word's count.</p>
 <p id="ads">If advertising is switched on, ads are served by Google AdSense. Google and its partners use cookies and similar identifiers to serve and measure ads, including ads based on earlier visits to this and other sites. Visitors in the European Economic Area, the United Kingdom and Switzerland are asked for consent first through Google's consent message. Ad personalization can be turned off at <a href="https://adssettings.google.com/">Google's Ads Settings</a>, and <a href="https://policies.google.com/technologies/partner-sites">Google explains how it uses data from sites that use its services</a>.</p>
 
 <h2 id="credits">Credits</h2>
@@ -650,6 +652,7 @@ def about_page():
 <p>Corrections and requests are welcome: see <a href="feedback.html">Improvable</a>.</p>
 <p id="contact" hidden>Corrections and requests: <a id="contact-link"></a></p>
 <script>(function(){{var c=(window.BR_CONFIG||{{}}).contact;if(!c)return;var a=document.getElementById("contact-link");a.textContent=c.replace(/^mailto:/,"");a.href=c;document.getElementById("contact").hidden=false;}})();</script>
+<script>(function(){{var f=(window.BR_CONFIG||{{}}).favCounter;if(f&&f.url&&f.namespace)document.getElementById("fav-count").hidden=false;}})();</script>
 {AMAZON_JS}
 """
     return page("About Babbletiles, an unofficial Towers of Babble word finder", "What Babbletiles does, where its data comes from, its limits and its privacy terms.", "about.html", body)

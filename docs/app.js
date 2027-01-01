@@ -19,11 +19,14 @@
   const kindCol = (i) => (db.kind[i] === 0 ? "T" : db.kind[i] === 1 ? "H" : "M");
 
   let db = null, levels = null, meta = null;
+  // The planner lists one difficulty at a time: a press on a difficulty shows that one, and it opens on Abyssal. Beside the
+  // eight difficulties are All (every difficulty the chosen rank can play) and Favorites (the words starred in this browser).
+  const TIER_OPEN = 6, tiersOnly = (k) => [0, 1, 2, 3, 4, 5, 6, 7].map((x) => (x === k ? 1 : 0)), tiersUpTo = (k) => [0, 1, 2, 3, 4, 5, 6, 7].map((x) => (x <= k ? 1 : 0));
   const SP = window.BabbleSponsors || null;      // sponsored words (sponsors.js); a flag is decoration and never changes results
   const S = {
     mode: "rack", rack: "", kinds: { T: true, H: true, M: true }, res: {}, stats: new Set(), starts: "", ends: "", contains: "",
     minLen: 0, maxLen: 0, sort: "budget", level: "", useAll: false, hideBlocked: true, built: "",
-    manual: {}, starter: {}, tiers: [1, 1, 1, 1, 1, 1, 1, 1], rank: 8, loadout: [], sel: -1,
+    manual: {}, starter: {}, tiers: tiersOnly(TIER_OPEN), rank: 8, loadout: [], sel: -1,
     shown: { T: PAGE, H: PAGE, M: PAGE, L: PAGE * 2 }, allStats: false,
     quests: [], questAll: false, questKeep: true, adjacent: false, side: "rules",
     rackBase: null, plan: null, tint: {}, save: null, onlyOwned: false,
@@ -32,6 +35,7 @@
     questOnly: "",                                   // one quest the list is limited to, while it is pressed
     sem: { text: "", hosts: [], only: true },        // Semantic bonus: the buildings named in the Modifiers column, and whether other modifiers are hidden
     tab: "T",                                        // the column in view where three do not fit side by side
+    favs: new Set(), favOnly: false,                 // words starred in this browser, and the planner's Favorites view
     dd: "",                                          // the row of column filters that is open there, as "T-has"
   };
   // A narrow screen is one column wide, and is laid out as the game lays out its own screen: the tiles in a bar along the
@@ -58,6 +62,56 @@
   }
   /** The tab a link opens on when it names none: Modifiers when it names a building for the semantic bonus, Towers otherwise. */
   const tabDefault = () => (S.sem.hosts.length && S.sem.only ? "M" : "T");
+  /** The planner's view by difficulty: "fav", "all" (every difficulty up to the rank's), "t6" for one difficulty, or "mix" for
+      a link made when several could be ticked at once. */
+  function tierView() {
+    if (S.favOnly) return "fav";
+    const on = S.tiers.map((x, k) => (x ? k : -1)).filter((k) => k >= 0), cap = Math.min(S.rank, 7);
+    if (on.length === 1) return "t" + on[0];
+    return on.length === cap + 1 && on.every((k, j) => k === j) ? "all" : "mix";
+  }
+  /** Favorites are kept in this browser's own storage, and nowhere else. */
+  const FAV_KEY = "babbletiles.favorites";
+  function loadFavs() {
+    S.favs.clear();
+    try { const a = JSON.parse(localStorage.getItem(FAV_KEY) || "[]"); if (Array.isArray(a)) for (const w of a) if (typeof w === "string" && /^[a-z]{3,15}$/.test(w)) S.favs.add(w); } catch (e) { /* storage is off: favorites last until the page is closed */ }
+  }
+  function toggleFav(word) {
+    if (S.favs.has(word)) S.favs.delete(word); else { S.favs.add(word); favTold(word); }
+    try { localStorage.setItem(FAV_KEY, JSON.stringify([...S.favs])); } catch (e) { /* kept for this visit only */ }
+    renderChips(); render(); refreshDetail();
+  }
+  // A count of favorites across all players needs a counting service, which is set in config.js (favCounter) and is off
+  // without it. With it on, the first time this browser stars a word the service is told the word, and nothing else; the
+  // count comes back and shows beside the star. A word's count is also asked for when its details open.
+  const FAVC = CFG.favCounter && CFG.favCounter.url && CFG.favCounter.namespace ? CFG.favCounter : null, favCount = new Map(), favAsked = new Set();
+  const favUrl = (verb, word) => `${String(FAVC.url).replace(/\/+$/, "")}/${verb}/${encodeURIComponent(FAVC.namespace)}/${encodeURIComponent(word)}`;
+  function favTold(word) {
+    if (!FAVC) return;
+    let told = [];
+    try { told = JSON.parse(localStorage.getItem(FAV_KEY + ".counted") || "[]"); } catch (e) { told = []; }
+    if (!Array.isArray(told) || told.includes(word)) return;      // one count for a word from one browser, however often it is starred
+    fetch(favUrl("hit", word)).then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!j || typeof j.value !== "number") return;
+      favCount.set(word, j.value); favAsked.add(word);
+      try { localStorage.setItem(FAV_KEY + ".counted", JSON.stringify(told.concat(word).slice(-2000))); } catch (e) { /* counted again next visit */ }
+      render(); refreshDetail();
+    }).catch(() => {});
+  }
+  function favAsk(word) {
+    if (!FAVC || favAsked.has(word)) return;
+    favAsked.add(word);
+    fetch(favUrl("get", word)).then((r) => (r.ok ? r.json() : r.status === 404 ? { value: 0 } : null)).then((j) => {
+      if (!j || typeof j.value !== "number") return;
+      favCount.set(word, j.value); render(); refreshDetail();
+    }).catch(() => { favAsked.delete(word); });
+  }
+  /** The star of a word, for a card or the details: pressed when it is a favorite, with the count of players who starred it when that is known. */
+  function favHtml(i, word, big) {
+    const on = S.favs.has(word), n = favCount.get(word), W = word.toUpperCase();
+    return `<button type="button" class="fav${big ? " big" : ""}" data-fav="${i}" aria-pressed="${on ? "true" : "false"}" aria-label="${on ? `${W} is a favorite. Press to take the star off` : `Make ${W} a favorite`}" title="${on ? "A favorite of yours. Press to take the star off." : "Make this a favorite"}${n ? ` Starred by ${n.toLocaleString("en-US")} ${n === 1 ? "player" : "players"}.` : ""}">` +
+      `<span aria-hidden="true">${on ? "\u2605" : "\u2606"}</span>${n ? `<small>${n.toLocaleString("en-US")}</small>` : ""}</button>`;
+  }
   /** The chosen quests as engine keys, most wanted first ("letter:x" for a use-this-letter quest). */
   const questKeys = () => S.quests.slice();
   const isLetterQuest = (k) => /^letter:[a-z]$/.test(k), isWordQuest = (k) => /^word:[a-z]{3,15}$/.test(k);
@@ -109,7 +163,7 @@
     let n = (loadout ? !(S.kinds.T && S.kinds.H) : !tabbed() && !(S.kinds.T && S.kinds.H && S.kinds.M)) ? 1 : 0;
     n += Object.values(S.res).filter(Boolean).length + (S.starts ? 1 : 0) + (S.ends ? 1 : 0) + (S.contains ? 1 : 0);
     n += (S.minLen > 3 ? 1 : 0) + (S.maxLen > 0 && S.maxLen < 15 ? 1 : 0) + (S.adjacent ? 1 : 0);
-    if (loadout) n += S.stats.size + (S.tiers.some((x) => !x) ? 1 : 0);
+    if (loadout) n += S.stats.size + (tierView() !== "t" + TIER_OPEN ? 1 : 0);
     else n += S.colStats.T.size + S.colStats.H.size + S.colStats.M.size + (S.useAll && S.mode === "rack" ? 1 : 0) + (S.questOnly ? 1 : 0) + (semFiltering() ? 1 : 0);
     if (!S.questOnly || loadout) n += S.quests.length > 0 && S.questKeep ? 1 : 0;
     return n;
@@ -143,7 +197,10 @@
     }
     let res;
     if (S.mode === "meta") res = metaSearch(q);
-    else if (loadout) res = E.search(db, Object.assign(q, { levelsOnly: true, tiers: S.tiers, applyStarterRules: true }));
+    else if (loadout) {
+      res = E.search(db, Object.assign(q, { levelsOnly: true, tiers: S.favOnly ? tiersUpTo(7) : S.tiers, applyStarterRules: true }));
+      if (S.favOnly) res.ids = res.ids.filter((i) => S.favs.has(db.words[i]));
+    }
     else res = E.search(db, Object.assign(q, { rack: S.rack, useAll: S.useAll, applyWordRules: S.hideBlocked, built: builtWords() }));
     if (!loadout && semFiltering()) { const best = semNow(); if (best) res.ids = res.ids.filter((i) => db.kind[i] < 2 || best.has(i)); }
     return res;
@@ -302,8 +359,11 @@
     const card = `<button type="button" class="card ${KIND_CLASS(r)}${sp ? " sponsored" : ""}" data-i="${i}"${i === S.sel ? ' aria-current="true"' : ""}${sp && sp.color ? ` style="--fc:${sp.color}"` : ""}>` +
       `${blkHtml(r)}<span class="w">${fit ? metaWordHtml(r.word, fit) : r.word}${star}${own}</span>${sp ? SP.flag(sp) : ""}<span class="meta">${meta2}</span>` +
       `<span class="st">${statBits(r, rules)}</span>${sp ? sponsorAdHtml(sp) : ""}</button>`;
-    if (loadout || fit) return card;
-    return `<div class="cardw">${card}<button type="button" class="rm" data-rm="${i}" title="Take the letters of ${r.word.toUpperCase()} off the rack, as if you had played it">Remove these letters</button></div>`;
+    const W = r.word.toUpperCase(), inL = loadout && S.loadout.includes(r.word), full = loadout && !inL && S.loadout.length >= 5;
+    const slot = !loadout ? "" : `<button type="button" class="lo${inL ? " in" : ""}" data-lo="${i}"${full ? " disabled" : ""} aria-label="${inL ? `Take ${W} out of the loadout` : `Put ${W} in the loadout`}" title="${inL ? "In your loadout. Press to take it out." : full ? "The loadout is full: take a building out first" : "Put this building in a loadout slot"}">${inL ? "\u2212" : "+"}</button>`;
+    const acts = `<span class="cact">${favHtml(i, r.word)}${slot}</span>`;
+    if (loadout || fit) return `<div class="cardw${loadout ? " a2" : ""}">${card}${acts}</div>`;
+    return `<div class="cardw">${card}<button type="button" class="rm" data-rm="${i}" title="Take the letters of ${W} off the rack, as if you had played it">Remove these letters</button>${acts}</div>`;
   }
 
   const canShare = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
@@ -346,7 +406,9 @@
       for (let k = 0; k < show; k++) h += cardHtml(ids[k], rules, 0);
       h += "</div>";
       if (show < n) h += `<button type="button" class="btn ghost showmore" data-more="L">Show ${Math.min(PAGE * 2, n - show)} more</button>`;
-      if (!n) h = `<div class="empty"><h2>No buildings match</h2><p>Loosen the stat filters or allow more difficulty tiers.</p><div class="jump"><button type="button" class="btn" data-act="reset-filters">Reset filters</button></div></div>`;
+      if (!n) h = S.favOnly && ![...S.favs].some((w) => db.index.has(w) && db.isLevel[db.index.get(w)])
+        ? `<div class="empty"><h2>No favorites yet</h2><p>Press the star on a building to keep it here. Favorites are kept in this browser.</p><div class="jump"><button type="button" class="btn" data-view="t${TIER_OPEN}">Show ${esc(meta.tiers[TIER_OPEN].name)} buildings</button></div></div>`
+        : plannerNoneHtml();
       out.innerHTML = h;
       return;
     }
@@ -412,10 +474,10 @@
     if (deep && !cols.hidden) (narrow.matches ? window : $("results")).scrollBy(0, gap() - rest);
     tabsStuck();
   }
-  /** The height of the rack's bar, which a narrow screen fixes to its bottom edge: the page ends that much higher. */
+  /** The height of the bar a narrow screen fixes to its bottom edge (the tiles, or the planner's loadout): the page ends that much higher. */
   function syncHud() {
-    const hud = document.querySelector(".hud.only-rack");
-    if (hud) document.documentElement.style.setProperty("--rack-h", hud.offsetHeight + "px");
+    const hud = document.querySelector(S.mode === "loadout" ? ".hud.only-loadout" : ".hud.only-rack");
+    if (hud && hud.offsetHeight) document.documentElement.style.setProperty("--rack-h", hud.offsetHeight + "px");
   }
   /** Where a browser lays the page out behind its on-screen keyboard, the rack's bar is lifted by the keyboard's height, so
       that the tiles stay in sight while they are typed. Where the page shrinks to make room instead, the lift is nothing. */
@@ -456,6 +518,21 @@
   }
   /** What a filter button says is chosen: nothing, the one, or the first and how many more. */
   const ddText = (labels, none) => (!labels.length ? none : labels.length === 1 ? labels[0] : `${labels[0]} +${labels.length - 1}`);
+  /** The planner lists nothing: say whether buildings match at the difficulties that are not in view, and offer them. */
+  function plannerNoneHtml() {
+    const view = tierView(), name = /^t[0-7]$/.test(view) ? meta.tiers[+view.charAt(1)].name : "";
+    let other = 0;
+    if (!S.favOnly && S.tiers.some((x) => !x)) {
+      const was = S.tiers; S.tiers = tiersUpTo(7);
+      let ids = runSearch().ids; S.tiers = was;
+      if (S.onlyOwned && S.save) ids = ids.filter((i) => S.save.unlocked.has(db.words[i]));
+      other = ids.length;
+    }
+    const n = other.toLocaleString("en-US");
+    const text = S.favOnly ? "None of your favorites passes the filters." : other ? `No ${name ? esc(name) + " " : ""}building matches. ${n} ${other === 1 ? "matches" : "match"} at ${name ? "other difficulties" : "the difficulties not shown"}.` : "No building matches. Loosen the filters.";
+    return `<div class="empty"><h2>No buildings match</h2><p>${text}</p><div class="jump">${other ? `<button type="button" class="btn" data-view="every">Show every difficulty</button>` : ""}` +
+      `<button type="button" class="btn${other ? " ghost" : ""}" data-act="reset-filters">Reset filters</button></div></div>`;
+  }
   /** The order inside each column. While the list is in its plain order by strength, a stat chip pressed in a column puts
       that column in the stat's order. Buildings named for the semantic bonus put the modifiers that fit them first and keep
       the list's own order among them (strength, quests moved, or fewest to build), unless the player chose another Sort. */
@@ -573,7 +650,7 @@
     const r = E.record(db, S.sel), B = meta.base, kc = KIND_CLASS(r);
     const d = (v, base, dec = 2) => { const x = v - base; return Math.abs(x) < 0.005 ? "" : ` <small class="${x > 0 ? "up" : "down"}">(${x > 0 ? "+" : ""}${fmt(x, dec)})</small>`; };
     $("d-title").textContent = r.kind === "T" ? (r.cursed ? "Cursed tower" : "Tower") : r.kind === "H" ? "Harvester" : "Modifier";
-    let h = `<div class="${kc}"><div class="d-head"><div><h3 class="d-word"${r.length > 10 ? ' style="font-size:19px"' : ""}>${r.word}</h3>` +
+    let h = `<div class="${kc}"><div class="d-head"><div><div class="d-wrow"><h3 class="d-word"${r.length > 10 ? ' style="font-size:19px"' : ""}>${r.word}</h3>${favHtml(r.i, r.word, true)}</div>` +
       `<p class="d-kind">${esc(r.cursed ? "cursed tower" : r.kindName)} · ${r.length} letters · ${r.points} letter points · strength ${fmt(r.budget, 1)}</p></div>` +
       `${blkHtml(r, true)}${SP && SP.of(r.word) ? SP.flag(SP.of(r.word), "big") : ""}</div>`;
     h += sponsorHtml(r, "top") || sponsorHtml(r, "offer");
@@ -642,6 +719,7 @@
     h += `<a class="btn ghost" style="text-decoration:none" href="https://en.wiktionary.org/wiki/${r.word}" target="_blank" rel="noopener">Definition</a></div></div>`;
     body.innerHTML = h;
     $("detail").classList.add("open");
+    favAsk(r.word);
   }
   /** Draw the details again because something they show has arrived or changed. On a narrow screen the details are a sheet:
       one the player has closed stays closed, where renderDetail, which answers a press on a word, would bring it back up. */
@@ -865,7 +943,7 @@
     S.save = { rank: save.rank | 0, unlocked: new Set((save.unlocked || []).map((w) => String(w).toLowerCase())), mastery: save.mastery || {}, rackBonus: save.rackBonus | 0, source };
     $("own-row").hidden = false;
     $("l-save-note").textContent = `${S.save.unlocked.size} buildings unlocked, ${Object.values(S.save.mastery).filter((m) => m === 7).length} mastered, rank ${S.save.rank} (${source.replace(", updated", "")}).`;
-    if (S.rank !== S.save.rank && source !== "game link, updated") { S.rank = Math.min(8, S.save.rank); $("rank").value = String(S.rank); S.tiers = S.tiers.map((_, k) => (k <= S.rank ? 1 : 0)); renderChips(); }
+    if (S.rank !== S.save.rank && source !== "game link, updated") { const was = tierView(); S.rank = Math.min(8, S.save.rank); $("rank").value = String(S.rank); rankChanged(was); renderChips(); }
     update(); refreshDetail();
   }
   /** Fixed on a level of the top tier: the starting letters and the order relics are offered in come from the level's name. */
@@ -1150,6 +1228,21 @@
     $("splash").hidden = true; document.body.classList.remove("splashing");
   }
 
+  /** The rank changed: All goes on meaning every difficulty the rank can play, and a difficulty beyond the rank gives way to the rank's own. */
+  function rankChanged(was) {
+    const cap = Math.min(S.rank, 7);
+    if (was === "all") S.tiers = tiersUpTo(cap);
+    else if (S.tiers.some((x, k) => x && k > cap)) S.tiers = tiersOnly(cap);
+    S.shown.L = PAGE * 2;
+  }
+  /** One press on the planner's difficulty row: a difficulty, All, or Favorites. */
+  function setView(v) {
+    S.favOnly = v === "fav";
+    if (v === "all") S.tiers = tiersUpTo(Math.min(S.rank, 7));
+    else if (v === "every") S.tiers = tiersUpTo(7);      // all eight, also those beyond the rank: the way out of a view that lists nothing
+    else if (/^t[0-7]$/.test(v)) S.tiers = tiersOnly(+v.charAt(1));
+    S.shown.L = PAGE * 2; renderChips(); update();
+  }
   function slotLimit() {
     const r = rulesNow();
     return Math.min(SLOTS_BY_RANK[S.rank], r.loadoutLimit || 5);
@@ -1164,16 +1257,38 @@
         const r = E.record(db, db.index.get(w)), ok = E.starterAllowed(w, rules) && k < limit;
         if (!ok) bad++;
         h += `<button type="button" class="lslot ${KIND_CLASS(r)}" data-slot="${k}" title="Remove ${w.toUpperCase()}"${ok ? "" : ' style="border-color:#ff8c84"'}><span class="blk" aria-hidden="true">${w.charAt(0)}</span><span class="nm">${w}</span></button>`;
-      } else h += k < limit ? `<span class="lslot empty-slot">empty slot</span>` : `<span class="lslot empty-slot locked">locked</span>`;
+      } else h += k < limit ? `<button type="button" class="lslot empty-slot" data-slotadd="1" title="Type a building's name to put it here, or press + on a building in the list"><b aria-hidden="true">+</b><span>empty slot</span></button>` : `<span class="lslot empty-slot locked">locked</span>`;
     }
     $("slots").innerHTML = h;
-    $("l-note").textContent = bad ? `${bad} of these cannot start on the chosen level or rank.` : `${limit} of 5 slots open at this rank${rules.loadoutLimit ? " and level" : ""}.`;
+    $("l-note").textContent = bad ? `${bad} of these cannot start on the chosen level or rank.` :
+      !S.loadout.length ? "Press + on a building, or type its name, to fill a slot." : `${limit} of 5 slots open at this rank${rules.loadoutLimit ? " and level" : ""}.`;
   }
+  /** Put a building in the loadout or take it out. The list's plus and minus follow; details that are closed stay closed. */
   function toggleLoadout(w) {
     const k = S.loadout.indexOf(w);
     if (k >= 0) S.loadout.splice(k, 1);
     else if (S.loadout.length < 5) S.loadout.push(w);
-    renderSlots(); renderDetail(); saveHash();
+    renderSlots(); if (S.mode === "loadout") render(); refreshDetail(); saveHash();
+  }
+  /** The buildings whose names start with what is typed in the loadout's field: collectible ones, a few at a time. */
+  function slotSuggest() {
+    const box = $("l-sugg"), p = E.cleanWord($("l-add").value);
+    if (!db || p.length < 2) { box.hidden = true; return []; }
+    let lo = 0, hi = db.n;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (db.words[mid] < p) lo = mid + 1; else hi = mid; }
+    const hits = [];
+    for (let i = lo; i < db.n && hits.length < 6 && db.words[i].startsWith(p); i++) if (db.isLevel[i] && !S.loadout.includes(db.words[i])) hits.push(i);
+    box.innerHTML = hits.map((i) => { const r = E.record(db, i); return `<li><button type="button" data-slotword="${db.words[i]}"><span>${db.words[i]}</span><small style="color:var(${TIER_COLOR[db.tier[i]]})">${esc(r.kind === "H" ? "harvester" : "tower")} · ${esc(meta.tiers[db.tier[i]].name)}</small></button></li>`; }).join("");
+    box.hidden = !hits.length;
+    return hits;
+  }
+  function slotAdd(word) {
+    const note = $("l-note"), i = db.index.get(word);
+    if (i === undefined || !db.isLevel[i]) { note.textContent = word ? `${word.toUpperCase()} is not a building you can collect.` : ""; return; }
+    if (S.loadout.includes(word)) { note.textContent = `${word.toUpperCase()} is already in the loadout.`; return; }
+    if (S.loadout.length >= 5) { note.textContent = "The loadout is full: press a slot to empty it first."; return; }
+    toggleLoadout(word);
+    $("l-add").value = ""; $("l-sugg").hidden = true;
   }
 
   // ------------------------------------------------------------------------------------------
@@ -1216,7 +1331,13 @@
     }
     $("f-adj").setAttribute("aria-pressed", S.adjacent ? "true" : "false");
     renderQuests();
-    if (meta) $("tiers").innerHTML = meta.tiers.map((t, k) => `<button type="button" class="chip tier" style="--tc:var(${TIER_COLOR[k]})" data-tier="${k}" aria-pressed="${S.tiers[k] ? "true" : "false"}" title="${t.levels.toLocaleString("en-US")} levels, rank ${k} needed">${esc(t.name)}</button>`).join("");
+    if (meta) {
+      // One press shows one difficulty. All is every difficulty the chosen rank can play, and Favorites the buildings starred in this browser.
+      const view = tierView(), cap = Math.min(S.rank, 7), mine = db ? [...S.favs].filter((w) => db.index.has(w) && db.isLevel[db.index.get(w)]).length : 0;
+      $("tiers").innerHTML = `<button type="button" class="chip tier all" data-view="all" aria-pressed="${view === "all" ? "true" : "false"}" title="Every difficulty rank ${S.rank} can play">${cap < 7 ? "Up to " + esc(meta.tiers[cap].name) : "All"}</button>` +
+        meta.tiers.map((t, k) => `<button type="button" class="chip tier" style="--tc:var(${TIER_COLOR[k]})" data-view="t${k}" aria-pressed="${!S.favOnly && view !== "all" && S.tiers[k] ? "true" : "false"}" title="${t.levels.toLocaleString("en-US")} levels, rank ${k} needed">${esc(t.name)}</button>`).join("") +
+        `<button type="button" class="chip tier favs" data-view="fav" aria-pressed="${view === "fav" ? "true" : "false"}" title="The buildings you have starred, at every difficulty">\u2605 Favorites${mine ? " " + mine : ""}</button>`;
+    }
   }
   /** Text for a quest test; the points quest carries the game's number. */
   function questLabel(k) {
@@ -1364,7 +1485,7 @@
     else { S.metaOpen = false; if (S.sort === "adds") S.sort = S.quests.length ? "quests" : "budget"; }
     document.body.classList.remove("mode-rack", "mode-loadout", "mode-meta");
     document.body.classList.add("mode-" + S.mode);
-    syncFit();
+    syncFit(); syncHud();
     if ($("level").classList.contains("open")) foldLevel(false);      // the planner's Restrictions button and the finders' line share the panels: one open at a time
     for (const t of document.querySelectorAll(".tabs button")) t.setAttribute("aria-selected", t.dataset.mode === S.mode);
     if (S.mode !== "rack") hideSplash();
@@ -1377,7 +1498,7 @@
     S.kinds = { T: true, H: true, M: true }; S.res = {}; S.stats = new Set(); S.starts = S.ends = S.contains = ""; S.minLen = S.maxLen = 0;
     for (const c of "THM") { S.colStats[c].clear(); S.colSort[c] = ""; S.shown[c] = PAGE; }
     S.questOnly = ""; S.sem.only = false;      // the buildings named for the semantic bonus stay, and go on marking the modifiers that fit
-    S.sort = S.mode === "meta" ? "adds" : S.quests.length ? "quests" : "budget"; S.tiers = [1, 1, 1, 1, 1, 1, 1, 1]; S.rank = 8;
+    S.sort = S.mode === "meta" ? "adds" : S.quests.length ? "quests" : "budget"; S.tiers = tiersOnly(TIER_OPEN); S.favOnly = false; S.rank = 8;
     S.questAll = false; S.questKeep = false; S.adjacent = false; S.useAll = false;
     for (const id of ["f-starts", "f-ends", "f-contains", "f-min", "f-max"]) $(id).value = "";
     $("sort").value = S.sort; $("rank").value = "8"; $("o-all").checked = false;
@@ -1419,7 +1540,8 @@
       if (S.rack) p.set("r", S.rack);
       if (S.level) p.set("lv", S.level);
       if (S.loadout.length) p.set("lo", S.loadout.join("."));
-      if (S.tiers.some((x) => !x)) p.set("t", S.tiers.map((x) => (x ? 1 : 0)).join(""));
+      if (S.favOnly) p.set("fv", "1");      // whose favorites a link shows is up to the browser that opens it
+      else if (tierView() !== "t" + TIER_OPEN) p.set("t", S.tiers.map((x) => (x ? 1 : 0)).join(""));
       if (S.quests.length) p.set("q", S.quests.join("."));
       if (S.questAll) p.set("qa", "1");
       if (!S.questKeep) p.set("qk", "0");
@@ -1440,7 +1562,8 @@
     if (p.get("r")) S.rack = cleanRack(p.get("r"));
     if (p.get("lv")) S.level = E.cleanWord(p.get("lv"));
     if (p.get("lo")) S.loadout = p.get("lo").split(".").map(E.cleanWord).filter(Boolean).slice(0, 5);
-    if (/^[01]{8}$/.test(p.get("t") || "")) S.tiers = [...p.get("t")].map((c) => +c);
+    if (/^[01]{8}$/.test(p.get("t") || "") && p.get("t").includes("1")) S.tiers = [...p.get("t")].map((c) => +c);
+    S.favOnly = p.get("fv") === "1";
     S.quests = [...new Set((p.get("q") || "").split(".").filter((k) => E.QUEST_KEYS.includes(k) || isLetterQuest(k) || isWordQuest(k)))];
     const ql = E.cleanWord(p.get("ql")).charAt(0);          // links made before quests could be ordered
     if (ql && !S.quests.includes("letter:" + ql)) S.quests.push("letter:" + ql);
@@ -1488,7 +1611,7 @@
   /** A link opened in a tab that already shows the page changes only the hash. */
   function applyHash() {
     if (!db) return;
-    S.mode = "rack"; S.rack = ""; S.rackBase = null; S.level = ""; S.loadout = []; S.tiers = [1, 1, 1, 1, 1, 1, 1, 1];
+    S.mode = "rack"; S.rack = ""; S.rackBase = null; S.level = ""; S.loadout = []; S.tiers = tiersOnly(TIER_OPEN);
     if (S.sort === "quests") S.sort = "budget";
     loadHash(); sem.error = "";
     $("sem-in").value = S.sem.text;      // the link's buildings, also while the field is being typed in
@@ -1708,7 +1831,7 @@
     if (window.ResizeObserver) new ResizeObserver(() => { if (syncFit()) crossed(); }).observe($("results")); else window.addEventListener("resize", () => { if (syncFit()) crossed(); });
     syncFit();
     $("results").addEventListener("scroll", tabsStuck, { passive: true });
-    if (window.ResizeObserver) new ResizeObserver(syncHud).observe(document.querySelector(".hud.only-rack")); else window.addEventListener("resize", syncHud);
+    if (window.ResizeObserver) { const ro = new ResizeObserver(syncHud); for (const h of document.querySelectorAll(".hud")) ro.observe(h); } else window.addEventListener("resize", syncHud);
     syncHud();
     window.addEventListener("scroll", tabsStuck, { passive: true });
     if (window.visualViewport) { window.visualViewport.addEventListener("resize", syncKeyboard); window.visualViewport.addEventListener("scroll", syncKeyboard); }
@@ -1829,7 +1952,9 @@
       else if (b.id === "sem-only") { S.sem.only = !S.sem.only; S.shown.M = PAGE; update(); }
       else if (b.dataset.semadd) { setSem(S.sem.text + " " + b.dataset.semadd, true); $("sem-in").value = S.sem.text; }
       else if (b.dataset.act === "quest-all") setQuestOnly(S.questOnly);
-      else if (b.dataset.tier) { S.tiers[+b.dataset.tier] = S.tiers[+b.dataset.tier] ? 0 : 1; S.shown.L = PAGE * 2; renderChips(); update(); }
+      else if (b.dataset.view) setView(b.dataset.view);
+      else if (b.dataset.fav) toggleFav(db.words[+b.dataset.fav]);
+      else if (b.dataset.lo) toggleLoadout(db.words[+b.dataset.lo]);
       else if (b.id === "f-adj") { S.adjacent = !S.adjacent; S.shown.L = PAGE * 2; renderChips(); update(); }
       else if (b.dataset.focus === "rack") focusRack();
       else if (b.dataset.more) { S.shown[b.dataset.more] += PAGE * 2; render(); }
@@ -1909,7 +2034,7 @@
     $("f-min").addEventListener("input", (e) => { S.minLen = +e.target.value || 0; update(); });
     $("f-max").addEventListener("input", (e) => { S.maxLen = +e.target.value || 0; update(); });
     $("sort").addEventListener("change", (e) => { S.sort = e.target.value; update(); });
-    $("rank").addEventListener("change", (e) => { S.rank = +e.target.value; S.tiers = S.tiers.map((_, k) => (k <= S.rank ? 1 : 0)); renderChips(); update(); });
+    $("rank").addEventListener("change", (e) => { const was = tierView(); S.rank = +e.target.value; rankChanged(was); renderChips(); update(); });
     // level
     const ln = $("lv-name");
     ln.addEventListener("input", () => {
@@ -1959,6 +2084,8 @@
       if (go) { setLevel(go.dataset.lvgo); return; }
       const q = e.target.closest("button[data-qonly]");
       if (q) { pressQuest(q); return; }
+      const fv = e.target.closest("button[data-fav]");
+      if (fv) { toggleFav(db.words[+fv.dataset.fav]); return; }
       const other = e.target.closest("button[data-i]");
       if (other) { S.sel = +other.dataset.i; renderDetail(); return; }
       const b = e.target.closest("button[data-act]");
@@ -1984,15 +2111,32 @@
       else if (b.dataset.act === "level") { setLevel(w); $("detail").classList.remove("open"); window.scrollTo({ top: 0 }); }
     });
     // loadout
-    $("slots").addEventListener("click", (e) => { const b = e.target.closest("button[data-slot]"); if (b) { S.loadout.splice(+b.dataset.slot, 1); renderSlots(); refreshDetail(); saveHash(); } });
+    $("slots").addEventListener("click", (e) => {
+      if (e.target.closest("button[data-slotadd]")) { $("l-add").focus(); return; }
+      const b = e.target.closest("button[data-slot]"); if (b) toggleLoadout(S.loadout[+b.dataset.slot]);
+    });
+    // The loadout's own field: a building's name, with the first few that start that way offered over it.
+    $("l-add").addEventListener("input", slotSuggest);
+    $("l-add").addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { $("l-sugg").hidden = true; return; }
+      if (e.key !== "Enter") return;
+      const typed = E.cleanWord(e.target.value), hits = slotSuggest();
+      slotAdd(db.index.has(typed) && db.isLevel[db.index.get(typed)] ? typed : hits.length ? db.words[hits[0]] : typed);
+    });
+    $("l-sugg").addEventListener("click", (e) => { const b = e.target.closest("button[data-slotword]"); if (b) { slotAdd(b.dataset.slotword); $("l-add").focus(); } });
+    window.addEventListener("storage", (e) => { if (e.key === FAV_KEY) { loadFavs(); if (db) { renderChips(); render(); refreshDetail(); } } });      // starred in another tab
     $("l-save").addEventListener("click", () => $("save-file").click());
     $("save-file").addEventListener("change", (e) => {
       const f = e.target.files[0]; e.target.value = "";
       if (!f) return;
       Promise.all([f.text(), loadSim()]).then(([text, SIM]) => setSave(SIM.readSave(text), "save file")).catch(() => { $("l-save-note").textContent = "That file is not a Towers of Babble save.json."; });
     });
-    $("own-only").addEventListener("change", (e) => { S.onlyOwned = e.target.checked; S.shown.L = PAGE * 2; update(); });
-    $("l-clear").addEventListener("click", () => { S.loadout = []; renderSlots(); refreshDetail(); saveHash(); });
+    $("own-only").addEventListener("change", (e) => {
+      S.onlyOwned = e.target.checked;
+      if (S.onlyOwned && tierView() !== "fav") { S.tiers = tiersUpTo(Math.min(S.rank, 7)); renderChips(); }      // what you have unlocked, at every difficulty your rank can play
+      S.shown.L = PAGE * 2; update();
+    });
+    $("l-clear").addEventListener("click", () => { S.loadout = []; renderSlots(); if (S.mode === "loadout") render(); refreshDetail(); saveHash(); });
     $("l-copy").addEventListener("click", async (e) => {
       const b = e.currentTarget;
       clearTimeout(hashTimer);
@@ -2238,7 +2382,7 @@
   }
 
   async function boot() {
-    wire(); loadHash(); renderChips(); renderSort(); renderRack(); setSide(S.quests.length ? "quests" : "rules");
+    wire(); loadFavs(); loadHash(); renderChips(); renderSort(); renderRack(); setSide(S.quests.length ? "quests" : "rules");
     // The start screen shows unless a link already carries a rack, a level or the planner.
     if (!location.hash.slice(1)) showSplash();
     window.addEventListener("hashchange", applyHash);

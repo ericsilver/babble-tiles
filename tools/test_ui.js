@@ -124,10 +124,71 @@ const BASE = process.env.BR_URL || "http://127.0.0.1:8765/index.html?nolink";   
     await sleep(1500);
     for (let k = 0; k < 40 && !(await ev(`!!(window.BR && BR.db)`)); k++) await sleep(250);
     say(await ev(`document.getElementById("splash").hidden && BR.S.rack === "axefort"`), "a link that carries a rack skips the start screen");
-    // ---- planner: mastery in a word's details, the player's save
+    // ---- planner: one difficulty at a time, favorites, and the plus that fills a loadout slot
     await go("m=l");
+    await ev(`(() => { try { localStorage.removeItem("babbletiles.favorites"); } catch (e) {} BR.S.favs.clear(); document.querySelector('#tiers [data-view="t6"]').click(); })()`);
+    await sleep(400);
+    const tierOf = `(k) => BR.E.search(BR.db, { kinds: "TH", levelsOnly: true, tiers: [0, 1, 2, 3, 4, 5, 6, 7].map((x) => (k < 0 || x === k ? 1 : 0)), applyStarterRules: true }).ids.length`;
+    const listed = `document.getElementById("status").textContent.split(" ")[0].replace(/,/g, "")`, pressed = `[...document.querySelectorAll("#tiers [aria-pressed=true]")].map((b) => b.textContent.trim()).join(",")`;
+    const pl1 = await ev(`${pressed} + " | " + ${listed} + " of " + (${tierOf})(6) + " | every card Abyssal " + [...document.querySelectorAll("#out .card")].every((c) => BR.db.tier[+c.dataset.i] === 6) + " | " + document.getElementById("reset").textContent + " | " + location.hash`);
+    await ev(`document.querySelector('#tiers [data-view="t7"]').click()`);
+    await sleep(400);
+    const pl2 = await ev(`${pressed} + " | " + ${listed} + " of " + (${tierOf})(7) + " | every card Void " + [...document.querySelectorAll("#out .card")].every((c) => BR.db.tier[+c.dataset.i] === 7) + " | " + document.getElementById("reset").textContent + " | " + location.hash`);
+    await ev(`document.querySelector('#tiers [data-view="all"]').click()`);
+    await sleep(400);
+    const pl3 = await ev(`${pressed} + " | " + ${listed} + " of " + (${tierOf})(-1) + " | " + location.hash`);
+    say(/^Abyssal \| (\d+) of \1 \| every card Abyssal true \| Reset filters \| #m=l$/.test(pl1) && /^Void \| (\d+) of \1 \| every card Void true \| Reset filters \(1\) \| #m=l&t=00000001$/.test(pl2) && /^All \| (\d+) of \1 \| #m=l&t=11111111$/.test(pl3),
+      "the planner opens on one difficulty, Abyssal; one press shows another, and All shows them together: " + pl1 + " -> " + pl2 + " -> " + pl3);
+    // favorites: a star on a card, kept in the browser, and a view of their own
+    await ev(`document.querySelector('#tiers [data-view="t6"]').click()`);
+    await sleep(300);
+    const favWord = await ev(`document.querySelector("#out .card .w").textContent.trim().split(" ")[0]`);
+    const selWas = await ev(`BR.S.sel`);
+    await ev(`document.querySelector("#out .fav").click()`);
+    await sleep(300);
+    const fv1 = await ev(`document.querySelector("#out .fav").getAttribute("aria-pressed") + " | " + document.querySelector('#tiers [data-view="fav"]').textContent.trim() + " | kept " + localStorage.getItem("babbletiles.favorites") + " | details opened " + (BR.S.sel !== ${selWas})`);
+    await ev(`document.querySelector('#tiers [data-view="t0"]').click(); document.querySelector('#tiers [data-view="fav"]').click()`);
+    await sleep(400);
+    const fv2 = await ev(`${pressed} + " | " + document.getElementById("status").textContent + " | " + [...document.querySelectorAll("#out .card .w")].map((x) => x.textContent.trim().split(" ")[0]).join(",") + " | " + location.hash`);
+    await ev(`location.reload()`);
+    await sleep(1200);
+    for (let k = 0; k < 60 && !(await ev(`!!(window.BR && BR.db && BR.levels && document.querySelector("#out .card"))`)); k++) await sleep(250);
+    const fv3 = await ev(`"after a reload: " + [...BR.S.favs].join(",") + " | " + ${pressed} + " | " + [...document.querySelectorAll("#out .card .w")].map((x) => x.textContent.trim().split(" ")[0]).join(",") + " | other hosts asked " + performance.getEntriesByType("resource").filter((x) => !x.name.startsWith(location.origin)).length`);
+    await ev(`document.querySelector("#out .fav").click()`);
+    await sleep(300);
+    const fv4 = await ev(`"no star: " + BR.S.favs.size + " | " + localStorage.getItem("babbletiles.favorites") + " | " + (document.querySelector("#out .empty h2") || {}).textContent`);
+    say(fv1 === "true | \u2605 Favorites 1 | kept " + JSON.stringify([favWord]) + " | details opened false" && fv2 === "\u2605 Favorites 1 | 1 collectible building. | " + favWord + " | #m=l&fv=1" && fv3 === "after a reload: " + favWord + " | \u2605 Favorites 1 | " + favWord + " | other hosts asked 0" && fv4 === "no star: 0 | [] | No favorites yet",
+      "a star makes a building a favorite, kept in the browser; Favorites lists them at every difficulty and no other host is told: " + fv1 + " -> " + fv2 + " -> " + fv3 + " -> " + fv4);
+    // the plus beside the star fills a loadout slot, the minus empties it, and a slot takes a name
+    await ev(`document.querySelector('#out [data-view="t6"]').click()`);
+    await sleep(300);
+    await ev(`document.querySelector("#out .lo").click()`);
+    await sleep(500);
+    const lo1 = await ev(`(() => { const b = document.querySelector("#out .lo"), w = document.querySelector("#out .card .w").textContent.trim().split(" ")[0]; return (BR.S.loadout.join(",") === w) + " | " + b.textContent + " " + b.classList.contains("in") + " | slot " + (document.querySelector("#slots .lslot .nm").textContent === w) + " | " + (location.hash === "#m=l&lo=" + w); })()`);
+    await ev(`document.querySelector("#slots [data-slot]").click()`);
+    await sleep(300);
+    const lo2 = await ev(`BR.S.loadout.length + " | " + document.querySelector("#out .lo").textContent + " | " + document.querySelectorAll("#slots [data-slotadd]").length + " empty | " + document.getElementById("l-note").textContent`);
+    await ev(`document.querySelector("#slots [data-slotadd]").click()`);
+    const lo3 = await ev(`"slot press puts the keyboard in the field " + (document.activeElement === document.getElementById("l-add"))`);
+    await type("kit");
+    await sleep(300);
+    const lo4 = await ev(`[...document.querySelectorAll("#l-sugg button")].map((b) => b.dataset.slotword).slice(0, 3).join(",")`);
+    await type("er");
+    await key("Enter", 13);
+    await sleep(300);
+    const lo5 = await ev(`BR.S.loadout.join(",") + " | field [" + document.getElementById("l-add").value + "] | " + document.querySelector("#slots .lslot .nm").textContent`);
+    await ev(`(() => { const el = document.getElementById("l-add"); el.value = "zzzz"; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
+    const lo6 = await ev(`document.getElementById("l-note").textContent`);
+    await ev(`document.getElementById("l-clear").click(); document.getElementById("l-add").value = ""`);
+    say(lo1 === "true | \u2212 true | slot true | true" && lo2 === "0 | + | 5 empty | Press + on a building, or type its name, to fill a slot." && lo3 === "slot press puts the keyboard in the field true" && /^kit/.test(lo4) && lo5 === "kiter | field [] | kiter" && lo6 === "ZZZZ is not a building you can collect.",
+      "the plus beside a star puts the building in a loadout slot and the minus takes it out; an empty slot takes a building's name: " + lo1 + " -> " + lo2 + " -> " + lo3 + " -> " + lo4 + " -> " + lo5 + " -> " + lo6);
+    // ---- planner: mastery in a word's details, the player's save
     await ev(`document.getElementById("f-starts").value = "kiter"; document.getElementById("f-starts").dispatchEvent(new Event("input", { bubbles: true }))`);
     await sleep(400);
+    const none1 = await ev(`document.querySelector("#out .empty p").textContent`);
+    await ev(`document.querySelector('#out [data-view="every"]').click()`);
+    await sleep(400);
+    say(/^No Abyssal building matches\. \d+ match(es)? at other difficulties\.$/.test(none1) && (await ev(`[...document.querySelectorAll("#out .card .w")].some((x) => x.textContent.trim().split(" ")[0] === "kiter")`)), "a difficulty that lists nothing says how many buildings match at the others, and offers them: " + none1);
     await ev(`[...document.querySelectorAll("#out .card")].find((c) => c.querySelector(".w").textContent.trim() === "kiter").click()`);
     for (let k = 0; k < 30 && !(await ev(`/Word mastery/.test(document.getElementById("d-body").textContent)`)); k++) await sleep(200);
     const ms = await ev(`(document.querySelector("#d-body .mstats") || {}).textContent || ""`);
@@ -492,6 +553,15 @@ const BASE = process.env.BR_URL || "http://127.0.0.1:8765/index.html?nolink";   
     await go("m=l");
     const n3 = await ev(`"planner More stats " + ${vis}(document.getElementById("stats-more")) + " | Wood " + ${vis}(document.querySelector('#res [data-res="w"]')) + " | Tower chip " + ${vis}(document.querySelector('#kinds [data-kind="T"]')) + " | tabs " + ${vis}(document.getElementById("ktabs")) + " | level name " + ${vis}(document.getElementById("lv-name"))`);
     say(n2 === "bar folded true | filter buttons 1,2,2 | Reset true" && n3 === "planner More stats true | Wood true | Tower chip true | tabs false | level name true", "each tab has its filter buttons and Reset filters is in view without opening More filters; the planner keeps its chips, More stats and level name: " + n2 + " / " + n3);
+    // the planner on a phone: the loadout is a bar along the bottom edge, and the plus on a building fills it without opening the details
+    const pb1 = await ev(`(() => { const h = document.querySelector(".hud.only-loadout"), r = h.getBoundingClientRect(); return getComputedStyle(h).position + " | bottom edge " + Math.round(innerHeight - r.bottom) + " | page ends " + Math.round(parseFloat(getComputedStyle(document.body).paddingBottom) - r.height) + " higher | slots in " + new Set([...h.querySelectorAll(".lslot")].map((x) => Math.round(x.getBoundingClientRect().top))).size + " row | name field " + ${vis}(document.getElementById("l-add")) + " | wider than the screen " + (document.documentElement.scrollWidth > innerWidth); })()`);
+    await ev(`window.scrollTo(0, 900)`);
+    await sleep(300);
+    await ev(`[...document.querySelectorAll("#out .lo")].find(${vis}).click()`);
+    await sleep(400);
+    const pb2 = await ev(`BR.S.loadout.length + " in the loadout | slot in view " + (() => { const r = document.querySelector("#slots [data-slot]").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })() + " | sheet open " + document.getElementById("detail").classList.contains("open")`);
+    await ev(`document.getElementById("l-clear").click(); window.scrollTo(0, 0)`);
+    say(pb1 === "fixed | bottom edge 0 | page ends 0 higher | slots in 1 row | name field true | wider than the screen false" && pb2 === "1 in the loadout | slot in view true | sheet open false", "on a phone the planner's loadout is a bar along the bottom edge, and the plus on a building fills a slot there: " + pb1 + " -> " + pb2);
     await c.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await sleep(300);
     await go("r=erwygrebgepuoo");

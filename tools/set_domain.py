@@ -24,8 +24,14 @@ def main():
     ap.add_argument("--cname", default="", help="custom domain for docs/CNAME (leave out to remove the file)")
     a = ap.parse_args()
     base = a.base.rstrip("/")
-    with open(os.path.join(ROOT, "tools", "site.json"), "w", encoding="utf8", newline="\n") as f:
-        json.dump({"base": base, "index": a.index, "cname": a.cname}, f, indent=2)
+    cfg_path = os.path.join(ROOT, "tools", "site.json")
+    cfg = {}
+    if os.path.exists(cfg_path):                    # settings this script does not set, such as the repository's address, are kept
+        with open(cfg_path, encoding="utf8") as f:
+            cfg = json.load(f)
+    cfg.update({"base": base, "index": a.index, "cname": a.cname})
+    with open(cfg_path, "w", encoding="utf8", newline="\n") as f:
+        json.dump(cfg, f, indent=2)
         f.write("\n")
     path = os.path.join(ROOT, "docs", "index.html")
     s = open(path, encoding="utf8").read()
