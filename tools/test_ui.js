@@ -454,6 +454,13 @@ const BASE = process.env.BR_URL || "http://127.0.0.1:8765/index.html?nolink";   
     say(r1 === "M M | box true | All for SOUP true | #r=savoryxqtew&sb=soup" && r2 === "T | field still has the keyboard false | type 16px 16px 24px", "a link loaded afresh that names a building opens on Modifiers with the bonus box and its All for button; another tab takes the keyboard off the box; fields have type a phone does not zoom in on: " + r1 + " -> " + r2);
     await ev(`(() => { document.getElementById("kt-M").click(); const el = document.getElementById("sem-in"); el.value = ""; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); document.getElementById("reset").click(); document.getElementById("kt-T").click(); })()`);
     await sleep(300);
+    // what arrives after a sheet is closed must not bring it back up: the mastery rules are fetched when a tower's details first show
+    const simWas = await ev(`!!(window.BabbleSim && window.BabbleSim.data)`);
+    await ev(`(() => { document.querySelector("#cards-T .card").click(); document.getElementById("d-close").click(); })()`);
+    for (let k = 0; k < 60 && !(await ev(`!!(window.BabbleSim && window.BabbleSim.data)`)); k++) await sleep(250);
+    await sleep(500);
+    const late = await ev(`"sheet open " + document.getElementById("detail").classList.contains("open") + " | mastery drawn in it " + /Master/i.test(document.getElementById("d-body").textContent)`);
+    say(!simWas && late === "sheet open false | mastery drawn in it true", "on a phone, details closed before the mastery rules arrive stay closed, and are drawn for next time: rules loaded beforehand " + simWas + " | " + late);
     // a column of two or three words: the list of boxes is longer than the column, and still scrolls clear of the tiles
     await go("r=tea");
     await ev(`document.querySelector('[data-dd="T-has"]').click()`);

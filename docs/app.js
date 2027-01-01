@@ -643,6 +643,14 @@
     body.innerHTML = h;
     $("detail").classList.add("open");
   }
+  /** Draw the details again because something they show has arrived or changed. On a narrow screen the details are a sheet:
+      one the player has closed stays closed, where renderDetail, which answers a press on a word, would bring it back up. */
+  function refreshDetail() {
+    if (S.sel < 0 || !db) return;
+    const open = $("detail").classList.contains("open");
+    renderDetail();
+    $("detail").classList.toggle("open", open);
+  }
 
   // ------------------------------------------------------------------------------------------
   // Semantic bonus. A modifier whose word fits its building's word gives the building up to +50% damage, or harvest
@@ -828,7 +836,7 @@
   function masteryHtml(r) {
     if (!r.isLevel || r.cursed || (r.kind !== "T" && r.kind !== "H")) return "";
     const SIM = simReady();
-    if (!SIM) { loadSim().then(() => { if (S.sel === r.i) renderDetail(); }).catch(() => {}); return ""; }
+    if (!SIM) { loadSim().then(() => { if (S.sel === r.i) refreshDetail(); }).catch(() => {}); return ""; }
     const m = SIM.masteredWord(db, r.i), mask = (S.save && S.save.mastery[r.word]) | 0, done = mask === 7;
     let h = `<div class="d-sec"><h3>Word mastery${done ? ' <span class="star" title="You have mastered this word">★ mastered</span>' : ""}</h3>`;
     if (m) {
@@ -858,7 +866,7 @@
     $("own-row").hidden = false;
     $("l-save-note").textContent = `${S.save.unlocked.size} buildings unlocked, ${Object.values(S.save.mastery).filter((m) => m === 7).length} mastered, rank ${S.save.rank} (${source.replace(", updated", "")}).`;
     if (S.rank !== S.save.rank && source !== "game link, updated") { S.rank = Math.min(8, S.save.rank); $("rank").value = String(S.rank); S.tiers = S.tiers.map((_, k) => (k <= S.rank ? 1 : 0)); renderChips(); }
-    update(); if (S.sel >= 0) renderDetail();
+    update(); refreshDetail();
   }
   /** Fixed on a level of the top tier: the starting letters and the order relics are offered in come from the level's name. */
   function fixedHtml(lv) {
@@ -1976,7 +1984,7 @@
       else if (b.dataset.act === "level") { setLevel(w); $("detail").classList.remove("open"); window.scrollTo({ top: 0 }); }
     });
     // loadout
-    $("slots").addEventListener("click", (e) => { const b = e.target.closest("button[data-slot]"); if (b) { S.loadout.splice(+b.dataset.slot, 1); renderSlots(); if (S.sel >= 0) renderDetail(); saveHash(); } });
+    $("slots").addEventListener("click", (e) => { const b = e.target.closest("button[data-slot]"); if (b) { S.loadout.splice(+b.dataset.slot, 1); renderSlots(); refreshDetail(); saveHash(); } });
     $("l-save").addEventListener("click", () => $("save-file").click());
     $("save-file").addEventListener("change", (e) => {
       const f = e.target.files[0]; e.target.value = "";
@@ -1984,7 +1992,7 @@
       Promise.all([f.text(), loadSim()]).then(([text, SIM]) => setSave(SIM.readSave(text), "save file")).catch(() => { $("l-save-note").textContent = "That file is not a Towers of Babble save.json."; });
     });
     $("own-only").addEventListener("change", (e) => { S.onlyOwned = e.target.checked; S.shown.L = PAGE * 2; update(); });
-    $("l-clear").addEventListener("click", () => { S.loadout = []; renderSlots(); if (S.sel >= 0) renderDetail(); saveHash(); });
+    $("l-clear").addEventListener("click", () => { S.loadout = []; renderSlots(); refreshDetail(); saveHash(); });
     $("l-copy").addEventListener("click", async (e) => {
       const b = e.currentTarget;
       clearTimeout(hashTimer);
@@ -2253,12 +2261,13 @@
     semLinked();
     setMode(S.mode);
     renderChips();
+    if (S.sel >= 0) renderDetail();      // a link that asks for a word's details opens them; what arrives later only redraws them
     startLink();
-    if (SP) SP.load().then((d) => { if (d) { render(); if (S.sel >= 0) renderDetail(); } });
+    if (SP) SP.load().then((d) => { if (d) { render(); refreshDetail(); } });
     if (S.mode === "rack" && !S.rack && !S.splash && window.matchMedia && window.matchMedia("(pointer: fine)").matches) focusRack();
     fetch("data/levels.txt" + (CFG.dataVersion ? "?v=" + CFG.dataVersion : "")).then((r) => r.text()).then((t) => {
       levels = E.parseLevels(t, db);
-      renderLevel(); update(); if (S.sel >= 0) renderDetail();
+      renderLevel(); update(); refreshDetail();
     }).catch(() => { $("lv-note").textContent = "Level mods did not load; difficulty tiers still work."; });
     ads();
   }
