@@ -14,7 +14,7 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 </head>
 <body class="mode-rack">
 
@@ -45,9 +45,10 @@
       <span class="room"><label class="chk"><input type="checkbox" id="pat-before" checked> Room to add before</label><label class="roomn" title="The most empty spaces before the first one typed. Leave it empty for no limit.">up to <input type="number" id="pat-maxb" min="1" max="14" inputmode="numeric" placeholder="any" aria-label="Most spaces free before the letters"> spaces</label></span>
       <span class="room"><label class="chk"><input type="checkbox" id="pat-after" checked> Room to add after</label><label class="roomn" title="The most empty spaces after the last one typed. Leave it empty for no limit.">up to <input type="number" id="pat-maxa" min="1" max="14" inputmode="numeric" placeholder="any" aria-label="Most spaces free after the letters"> spaces</label></span>
       <label class="chk" title="The MIRRORED relic makes rows count right to left and bottom to top as well"><input type="checkbox" id="pat-mirror"> I hold the MIRRORED relic</label>
+      <label class="chk" title="The ELOQUENT talent (+25% meta-word effect) raises the share of a word's bonuses that a row gains from one half to 62.5%"><input type="checkbox" id="pat-talent"> I have the ELOQUENT talent</label>
       <label class="chk" title="Keeps a word only when each letter it still needs starts a tower or harvester your rack can spell now. Each letter is checked on its own."><input type="checkbox" id="pat-can"> Only letters my rack can start</label>
     </div>
-    <p class="hint" id="pat-help">A building counts as its first letter. Type the letters of the buildings in one row or column, in order, with ? or _ for each empty space. Tick a "room" box when the row can grow that way, and give the number of free spaces if the map limits it. A row of three or more that spells a word is a metaword, and every building in it gains half of that word's bonuses.</p>
+    <p class="hint" id="pat-help">A building counts as its first letter. Type the letters of the buildings in one row or column, in order, with ? or _ for each empty space. Tick a "room" box when the row can grow that way, and give the number of free spaces if the map limits it. A row of three or more that spells a word is a metaword. Each word below lists what every building in the row gains from it: half of the word's bonuses, or 62.5% with the ELOQUENT talent.</p>
   </section>
 
 <!-- Start screen: three ways in -->
@@ -334,9 +335,9 @@
 
 <noscript><p style="background:#fff;padding:16px;margin:0">Babbletiles needs JavaScript to search the word list. The <a href="rules.html">rules reference</a> works without it.</p></noscript>
 <script src="config.js"></script>
-<script src="engine.js?v=9"></script>
+<script src="engine.js?v=10"></script>
 <script src="semantic.js?v=1"></script>
 <script src="sponsors.js?v=2"></script>
-<script src="app.js?v=25"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>

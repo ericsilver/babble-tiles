@@ -34,6 +34,8 @@ TRUTH = {
 # Pictures of the running game, kept in design/ref/live: name -> (rack, level name). live0 and live1 are the
 # game's window alone (2560 x 1080, a wide window: the bottom bar is centred and the map runs past it on both
 # sides); live0c is the same moment as a browser delivers a shared window, title bar included.
+# Pictures added later are listed in design/ref/live/more.tsv, beside the pictures: a rack of 16 tiles with
+# upgraded letters in a row 17 slots wide, a rack dimmed by the game, and two rows with tinted tiles leading the second.
 LIVE = {
     "live0": ("ttikieqrta", "achalasia"),
     "live1": ("autmvvluiw", "achalasia"),
@@ -93,7 +95,14 @@ def main():
         buf = io.BytesIO()
         im.save(buf, "JPEG", quality=45)
         put(base + "_jpeg45", Image.open(io.BytesIO(buf.getvalue())), rack, level)
-    for base, (rack, level) in LIVE.items():
+    live = dict(LIVE)
+    more = os.path.join(REF, "live", "more.tsv")       # later pictures: name, rack, level name, tab separated
+    if os.path.exists(more):
+        for line in open(more, encoding="utf8"):
+            p = line.rstrip("\n").split("\t")
+            if len(p) >= 3 and not line.startswith("#"):
+                live[p[0]] = (p[1], p[2])
+    for base, (rack, level) in live.items():
         im = Image.open(os.path.join(REF, "live", base + ".png")).convert("RGB")
         put(base, im, rack, level)
         # the sizes a shared window can arrive at, and a smaller and a larger window

@@ -399,5 +399,29 @@ const modsOf = (text) => {
     say(r.seeds.includes(sample.draft), `all 2^31 seeds searched for the hand ${sample.tiles} in ${((Date.now() - t0) / 1000).toFixed(0)} s on one core: ${r.streams.length} stream seed(s), ${r.seeds.length} candidate attempt seeds, the true one among them`);
   }
 }
+// ---- P. Metaword gains: MetaWords.MakeSource run by the game's own code, with and without the ELOQUENT talent
+{
+  const t = tally(); let n = 0, skipped = 0, none = 0, withMult = 0; const kinds = {};
+  const parse = (txt, op) => (txt === "-" ? [] : txt.split(" ").map((x) => { const k = x.lastIndexOf(":"); return [x.slice(0, k), op, S.bitsToFloat(x.slice(k + 1))]; }));
+  // a gain close to the size the game drops can fall on either side of the cut once the page's rounded word data is used
+  const small = (e) => (e[1] === "mult" ? Math.abs(e[2] - 1) < 0.012 : Math.abs(e[2]) < 0.012);
+  let hahas = "";
+  for (const [word, kind, eloquent, adds, mults, specials] of rows("sim_meta.tsv")) {
+    const i = db.index.get(word);
+    if (i === undefined) { skipped++; continue; }
+    const r = E.record(db, i), want = parse(adds, "add").concat(parse(mults, "mult"), parse(specials, "special"));
+    const got = E.metaGain(r, meta.base, eloquent === "1" ? 0.625 : 0.5);
+    const key = (e) => e[0] + "/" + e[1], G = new Map(got.map((e) => [key(e), e])), Wm = new Map(want.map((e) => [key(e), e]));
+    let ok = true;
+    for (const e of want) { const g = G.get(key(e)); if (!g) { if (!small(e)) ok = false; } else if (Math.abs(g[2] - e[2]) > Math.max(0.006, 1e-3 * Math.abs(e[2]))) ok = false; }
+    for (const e of got) if (!Wm.has(key(e)) && !small(e)) ok = false;
+    t.hit(ok, () => `${word} (${kind}${eloquent === "1" ? ", talent" : ""}): page ${JSON.stringify(got)} game ${JSON.stringify(want)}`);
+    if (eloquent === "0") { n++; kinds[kind] = (kinds[kind] || 0) + 1; if (!want.length) none++; if (mults !== "-") withMult++; }
+    if (word === "hahas" && eloquent === "1") hahas = got.map((e) => `+${Math.round(e[2] * 100) / 100} ${e[0]}`).join(", ");
+  }
+  console.log("P. Metaword gains");
+  say(t.ok === t.n && n > 5000, `what a row gains from its word, at one half and with the talent: ${t.ok}/${t.n} (${n} words: ${Object.entries(kinds).map(([k, v]) => v + " " + k.toLowerCase()).join(", ")}; ${withMult} with a multiplier, ${none} that give nothing; ${skipped / 2} not in the page's list)`, t.bad);
+  say(hahas === "+3 range, +45.16 slow", `HAHAS with the talent, as a running game showed it: ${hahas}`);
+}
 console.log(failed ? `\n${failed} check(s) FAILED` : "\nall checks passed");
 process.exit(failed ? 1 : 0);

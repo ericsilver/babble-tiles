@@ -103,6 +103,10 @@
   /** The game's tile face: light, warm and more red than green. Map greens and the gray bar fail it. */
   const isCream = (r, g, b) => r > 165 && g > 150 && b > 95 && b < 215 && r - b >= 36 && g - b >= 26 && r - g >= 1 && r - g <= 36;
 
+  /** The same face while the game dims the rack (the pointer is over a building on the map, or a menu is open):
+   *  lighter, and only a little warm. The bar's gray has no warmth at all; sand on the map is brighter. */
+  const isDim = (r, g, b) => r >= 194 && r <= 227 && b >= 174 && b <= 209 && r - b >= 9 && r - b <= 29 && g - b >= 7 && g - b <= 25 && r - g >= -3 && r - g <= 11;
+
   /** The bar the rack sits on, the gaps between tiles and the tiles' shadows: light and nearly without colour.
    *  A recompressed picture smears a little of a tile's cream into the gap beside it, so "nearly": cream
    *  itself is 63 from its strongest channel to its weakest, sand on the map 40 or more. */
@@ -165,9 +169,9 @@
   }
 
   /** The exact box of a cream square that the coarse search placed to within a step. */
-  function refineSquare(img, x0, y0, w, h, slack) {
+  function refineSquare(img, x0, y0, w, h, slack, isFace) {
     const W = img.width, H = img.height, d = img.data;
-    const creamAt = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return false; const p = (y * W + x) * 4; return isCream(d[p], d[p + 1], d[p + 2]); };
+    const creamAt = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return false; const p = (y * W + x) * 4; return (isFace || isCream)(d[p], d[p + 1], d[p + 2]); };
     // An edge is where at least half of the line across the square turns cream.
     const rowShare = (y, xa, xb) => { let n = 0, c = 0; for (let x = xa; x < xb; x++) { n++; if (creamAt(x, y)) c++; } return n ? c / n : 0; };
     const colShare = (x, ya, yb) => { let n = 0, c = 0; for (let y = ya; y < yb; y++) { n++; if (creamAt(x, y)) c++; } return n ? c / n : 0; };
@@ -217,37 +221,47 @@
   }
 
   const PITCH_PER_FACE = 64 / 55;   // slot spacing over the width of a tile
-  const RACK_COLS = 15;
+  const RACK_COLS = 17;             // slots in one row of the game's rack (34 slots in two rows); the bottom bar keeps its width in a wide window
   /**
    * Find and read the rack. img = { data (RGBA bytes), width, height }.
    * geom (optional) = where the rack was in an earlier frame of the same window, { x0, y0, size, pitch }: used
    * when no cream tile is in view to anchor the search (every tile tinted by upgrades).
    * Returns null when no rack is visible, otherwise
-   *   { letters, tiles: [{ x, y, size, ch, score, next, cream, rgb, tint, col, row }], size, pitch, x0, y0, unsure }
+   *   { letters, tiles: [{ x, y, size, ch, score, next, cream, rgb, tint, col, row }], size, pitch, x0, y0, unsure, dim }
+   * dim: the game showed the rack dimmed, so no tile's tint was read.
    * letters are in reading order; unsure counts tiles whose best match was weak.
    */
   function readRack(img, geom) {
     const W = img.width, H = img.height, d = img.data;
     if (!W || !H) return null;
     // 1. Cream squares, searched on a coarser grid for speed. Tiles are about a twentieth of the game's height.
-    const s = Math.max(1, Math.floor(Math.min(W, H * 2.4) / 1000)), w = Math.floor(W / s), h = Math.floor(H / s), mask = new Uint8Array(w * h);
+    const s = Math.max(1, Math.floor(Math.min(W, H * 2.4) / 1000)), w = Math.floor(W / s), h = Math.floor(H / s);
     const half = s >> 1;
-    for (let y = 0; y < h; y++) {
-      let p = ((y * s + half) * W + half) * 4;
-      for (let x = 0; x < w; x++, p += 4 * s) if (isCream(d[p], d[p + 1], d[p + 2])) mask[y * w + x] = 1;
-    }
-    const found = [];
-    for (const c of components(mask, w, h, 30)) {
-      const a = c.w / c.h;
-      if (c.w < 7 || c.h < 7 || a < 0.75 || a > 1.33 || c.area < c.w * c.h * 0.5 || c.h * s > H * 0.2) continue;
-      // 2. A tile is a cream square on the gray bar with one dark letter in it. Sand and snow on the map make
-      //    cream squares too (the map's grid cuts them out), but those sit in more cream and hold no letter.
-      const sq = refineSquare(img, c.x0 * s, c.y0 * s, c.w * s, c.h * s, s + 1);
-      if (!sq || Math.abs(sq.w - sq.h) > Math.max(3, sq.w * 0.14)) continue;
-      if (grayAround(img, sq.x, sq.y, sq.w, sq.h) < 0.6) continue;
-      const size = (sq.w + sq.h) / 2, gl = glyphInSquare(img, sq.x, sq.y, size);
-      if (!gl) continue;
-      found.push({ x: sq.x, y: sq.y, size, gl });
+    const faces = (isFace) => {
+      const mask = new Uint8Array(w * h), list = [];
+      for (let y = 0; y < h; y++) {
+        let p = ((y * s + half) * W + half) * 4;
+        for (let x = 0; x < w; x++, p += 4 * s) if (isFace(d[p], d[p + 1], d[p + 2])) mask[y * w + x] = 1;
+      }
+      for (const c of components(mask, w, h, 30)) {
+        const a = c.w / c.h;
+        if (c.w < 7 || c.h < 7 || a < 0.75 || a > 1.33 || c.area < c.w * c.h * 0.5 || c.h * s > H * 0.2) continue;
+        // 2. A tile is a cream square on the gray bar with one dark letter in it. Sand and snow on the map make
+        //    cream squares too (the map's grid cuts them out), but those sit in more cream and hold no letter.
+        const sq = refineSquare(img, c.x0 * s, c.y0 * s, c.w * s, c.h * s, s + 1, isFace);
+        if (!sq || Math.abs(sq.w - sq.h) > Math.max(3, sq.w * 0.14)) continue;
+        if (grayAround(img, sq.x, sq.y, sq.w, sq.h) < 0.6) continue;
+        const size = (sq.w + sq.h) / 2, gl = glyphInSquare(img, sq.x, sq.y, size);
+        if (!gl) continue;
+        list.push({ x: sq.x, y: sq.y, size, gl });
+      }
+      return list;
+    };
+    let found = faces(isCream), dimmed = false;
+    // No cream tile anywhere: the rack may be dimmed. Two or more dimmed tiles in a row are taken as the rack.
+    if (!found.length) {
+      const dim = faces(isDim).filter((t) => scores(t.gl.v, SETS.tile, t.gl.w / t.gl.h)[0].score >= 0.6);
+      if (dim.some((a) => dim.some((b) => b !== a && Math.abs(b.y - a.y) <= a.size * 0.35 && Math.abs(b.size - a.size) <= Math.max(2, a.size * 0.12)))) { found = dim; dimmed = true; }
     }
     const med = (a) => { const t = a.slice().sort((x, y) => x - y); return t[t.length >> 1]; };
     let size, pitch, x00, rowY;
@@ -318,15 +332,17 @@
     // A cream tile counts even on a weak match; any other square must look clearly like a letter of the same size.
     let kept = out.filter((t) => (t.cream ? t.score >= 0.4 : t.score >= 0.72 && t.gh > gh * 0.7 && t.gh < gh * 1.4));
     if (!kept.length || (!kept.some((t) => t.cream) && kept.length < 2)) return null;
-    // The rack is at most 15 tiles wide: keep the widest run that holds the cream tiles.
+    // A row of the rack is at most RACK_COLS tiles wide: keep the widest run that holds the cream tiles.
     const c0 = Math.min.apply(null, kept.filter((t) => t.cream).map((t) => t.i).concat(kept.some((t) => t.cream) ? [] : kept.map((t) => t.i)));
     const left = Math.min.apply(null, kept.map((t) => t.i).filter((i) => i > c0 - RACK_COLS));
     kept = kept.filter((t) => t.i >= left && t.i < left + RACK_COLS);
     kept.sort((a, b) => a.j - b.j || a.i - b.i);
     const top = Math.min.apply(null, kept.map((t) => t.j));
+    // A dimmed rack shows every face in another colour, so its tints say nothing about upgrades.
+    const dim = dimmed || (!kept.some((t) => isCream(t.rgb[0], t.rgb[1], t.rgb[2])) && kept.filter((t) => isDim(t.rgb[0], t.rgb[1], t.rgb[2])).length * 2 >= kept.length);
     return {
-      letters: kept.map((t) => t.ch).join(""), size, pitch, x0: x00 + left * pitch, y0: rowY + top * pitch,
-      tiles: kept.map((t) => ({ x: t.x, y: t.y, size, ch: t.ch, score: t.score, next: t.next, cream: t.cream, rgb: t.rgb, tint: tintOf(t.rgb), col: t.i - left, row: t.j - top })),
+      letters: kept.map((t) => t.ch).join(""), size, pitch, x0: x00 + left * pitch, y0: rowY + top * pitch, dim,
+      tiles: kept.map((t) => ({ x: t.x, y: t.y, size, ch: t.ch, score: t.score, next: t.next, cream: t.cream, rgb: t.rgb, tint: dim ? "" : tintOf(t.rgb), col: t.i - left, row: t.j - top })),
       unsure: kept.filter((t) => t.score < 0.6 || t.score - t.next < 0.04).length,
     };
   }

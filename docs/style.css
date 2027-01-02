@@ -287,6 +287,11 @@ body.mode-loadout .resetb.on { background: #b3261e; border-color: #b3261e; color
 .card .st b { font-weight: 700; color: #1d2230; }
 .card .st .sp { color: var(--kc2); font-weight: 700; }
 .card .st .warn { color: #b3261e; font-weight: 700; }
+.card .st .nocol { color: #7a3fb0; font-weight: 700; }      /* a cursed word that has no level */
+.card .st .mg { color: #0a7f73; }                           /* what a metaword gives its row, in the game's teal */
+.cnote { display: block; margin-top: 4px; color: #5b2f86; }
+.nocol-p b { color: #7a3fb0; }
+body.mode-loadout .cnote { color: #d9c2f2; } body.mode-loadout .card .st .nocol { color: #d9b8ff; }
 .card .all { color: #0b6b2f; font-weight: 800; }
 .k-T { --kc: var(--tower); --kc2: var(--tower-2); } .k-H { --kc: var(--harv); --kc2: var(--harv-2); }
 .k-Q, .k-A, .k-M { --kc: var(--mod); --kc2: var(--mod-2); } .k-C { --kc: var(--cursed); --kc2: var(--cursed-2); }
@@ -388,12 +393,12 @@ body.mode-loadout .lo.in { background: #9fc3f5; border-color: #9fc3f5; color: #1
 .rack-in { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; pointer-events: none; font-size: 16px; }
 .rack-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; align-items: center; }
 .rack-btns .sp { flex: 1; }
-/* The rack as the game draws it: 15 slots to a row, a tile 56 wide on a 64 pitch at full size. Everything
+/* The rack as the game draws it: 17 slots to a row, a tile 56 wide on a 64 pitch at full size. Everything
    scales with the width of the rack (t = one tile). */
 .rackbox, .rack { container-type: normal; }
-.rack { --t: 39px; display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: calc(var(--t) / 7); max-width: 952px; position: relative; cursor: text; padding-bottom: calc(var(--t) * .14); }
+.rack { --t: 34px; display: grid; grid-template-columns: repeat(17, minmax(0, 1fr)); gap: calc(var(--t) / 7); max-width: 1080px; position: relative; cursor: text; padding-bottom: calc(var(--t) * .14); }
 .rackcol { container-type: inline-size; }
-@supports (width: 1cqw) { .rack { --t: min(56px, calc(100cqw / 17)); } }
+@supports (width: 1cqw) { .rack { --t: min(56px, calc(100cqw / 19.3)); } }
 body.watching .rack, body.watching .rack .tile { cursor: pointer; }
 .tile, .slot { width: 100%; aspect-ratio: 1; flex: none; border-radius: 1px; }
 .slot { background: var(--slot); }

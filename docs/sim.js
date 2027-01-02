@@ -1038,7 +1038,7 @@
     // A talent row counts once its rank is reached (row r needs rank r + 1). Rows 2 and 3, option 0: +2 starting rack size each.
     const picked = (row, opt) => rank >= row + 1 && talents[row] === opt;
     return {
-      data, rank, talents, rackBonus: (picked(2, 0) ? 2 : 0) + (picked(3, 0) ? 2 : 0),
+      data, rank, talents, rackBonus: (picked(2, 0) ? 2 : 0) + (picked(3, 0) ? 2 : 0), eloquent: picked(4, 0),       // row 4, option 0: +25% meta-word effect
       unlocked: list(data.sns_unlocked_v1).map((w) => w.toLowerCase()), lastLoadout: list(data.sns_last_loadout_v1).map((w) => w.toLowerCase()),
       mastery, mastered: Object.keys(mastery).filter((w) => mastery[w] === MASTERY.allDone),
       masteryUnlocked: rank >= MASTERY.unlockRank,

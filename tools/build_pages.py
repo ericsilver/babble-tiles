@@ -61,7 +61,7 @@ def page(title, desc, path, body, cls="page"):
 <meta property="og:description" content="{e(desc)}">
 <meta property="og:image" content="{DOMAIN}/og.png">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 <script src="config.js"></script>
 </head>
 <body class="{cls}">
@@ -454,6 +454,11 @@ def rules_page():
         p = line.rstrip("\n").split("\t")
         if not p[0].startswith("#") and len(p) > 1:
             cursed.append((p[0], float(p[1])))
+    level_words = set()
+    for line in open(os.path.join(ROOT, "build", "extract", "levels.tsv"), encoding="utf8"):
+        if line and not line.startswith("#"):
+            level_words.add(line.split("\t", 1)[0].lower())
+    cursed_levels = sum(1 for w, _ in cursed if w in level_words)
     mild = [(w, v) for w, v in cursed if w in ("sus", "goon", "goons", "gooner", "rizz", "rizzler", "brainrot", "delulu", "copium", "gigachad", "chungus", "mald", "ligma", "gyatt", "bussin", "skibidi")]
     spec_rows = [(e(lbl), N(spec.get(k, 0)) if k != "curse" else N(c["cursed"]), (f"{best[k][1].upper()} ({best[k][0]:g})" if k in best else ""), e(txt)) for k, (lbl, txt) in SPECIAL_TEXT.items()]
 
@@ -561,8 +566,9 @@ def rules_page():
 """}
 <h2 id="metawords">Metawords</h2>
 <p>A building counts as the first letter of its word. Three or more buildings side by side in one row or one column spell a metaword when those letters, read left to right or top to bottom, make a word in the game's list. The whole line has to be the word: a line that reads BATHS counts as BATHS, and the BATH inside it does not count. An empty space breaks the line.</p>
-<p>Every building in the line gains half of the metaword's bonuses. For a tower or harvester word that is half of what its stats add over a plain building of its kind, and half of its specials. For a modifier word it is half of what the modifier adds. A building can stand in a row and a column at once and gain from both. Talents and relics raise the half, and the MIRRORED relic also reads rows right to left and columns bottom to top.</p>
-<p>The <a href="./#m=p">Metaword Finder</a> takes the letters already in a line, with a gap for each empty space, and lists the words the line can still become.</p>
+<p>Every building in the line gains a share of the metaword's bonuses: one half, or 62.5% with the ELOQUENT talent (+25% meta-word effect). For a tower or harvester word the share is taken of what its stats add over a plain building of its kind, and of its specials. For a modifier word it is taken of what the modifier adds. A stat the word does not raise gives nothing. HAHAS is a tower with 4.8 more range than a plain one and 72.25 slow, so every building in a row that spells HAHAS gains +2.4 range and +36.13 slow, or +3 range and +45.16 slow with the talent.</p>
+<p>A building can stand in a row and a column at once and gain from both. The CRUCIVERBALIST relic triples the gains of a building that stands in two or more metawords, and the MIRRORED relic also reads rows right to left and columns bottom to top.</p>
+<p>The <a href="./#m=p">Metaword Finder</a> takes the letters already in a line, with a gap for each empty space, and lists the words the line can still become, each with what it gives the buildings in the line.</p>
 <h2 id="rack">The rack and its tiles</h2>
 <p>A level starts with 10 rack slots. Wood buys 2 more slots at a time (50, 100, 200, 400, 540, 729 wood), up to 45. Tiles are drawn by weight, with the chance of a vowel adjusted to keep roughly 40% vowels in hand.</p>
 {table(["Weight", "Letters"], [(wt, " ".join(sorted(k for k, v in weights.items() if v == wt))) for wt in sorted(set(weights.values()), reverse=True)], num=(0,))}
@@ -571,11 +577,12 @@ def rules_page():
 <h2 id="cursed">Cursed words</h2>
 <p>{c["cursed"]} slang and profane words are cursed. Whatever the word's grammar, it is built as a tower with plain stats plus a Curse, and it takes one of these penalties, rolled at random when it is built:</p>
 <ul>{"".join(f"<li>{e(x)}</li>" for x in meta["curseEffects"])}</ul>
-<p>Curse = <code>45.5 × (budget ÷ budget of SUS)<sup>0.66</sup></code>, rounded to the nearest 5. Examples: {", ".join(f"{w.upper()} {v:g}" for w, v in sorted(mild, key=lambda x: x[1]))}. Cursed words that are not ordinary nouns in the word list are not levels.</p>
+<p>Curse = <code>45.5 × (budget ÷ budget of SUS)<sup>0.66</sup></code>, rounded to the nearest 5. Examples: {", ".join(f"{w.upper()} {v:g}" for w, v in sorted(mild, key=lambda x: x[1]))}. </p>
+<p>A building joins your collection when you clear the level of its name, and only a collected building can be brought in a loadout. {cursed_levels} of the cursed words are also ordinary nouns in the word list, so they name a level and can be collected; in a loadout such a word is still a cursed tower and rolls its penalty at the start of the level. The other {c["cursed"] - cursed_levels} name no level: they cannot be collected and are made from the rack only.</p>
 
 <h2 id="sources">Sources and method</h2>
 <p class="src">Word stats, level tiers, level mods and cursed-word values on this site are read from an installed copy of the game: the word list in <code>units.json</code> and the game's own level and rule code, run offline. The word and starting-building rules in the finder are tested against the game's functions on {N(284574)} word and level pairs, and the quest filters against the game's quest function on every word in the list. Formulas for attack speed, range, crits, auras and harvesting follow the community guide <a href="https://steamcommunity.com/sharedfiles/filedetails/?id=3846138119">Stats and technical info</a> by BadPiggy1024 (build 256), with constants checked against the game where they are exposed. The game is by Everybody House Games: <a href="https://store.steampowered.com/app/4984400/Towers_of_Babble/">Steam store page</a>.</p>
-<p class="src">Hint, mastery, letter-upgrade, relic and draw rules are ported from the game's code and checked against that code run offline; the starting letters were also checked against a running game. The metaword rules are read from the same code and have not been checked in a running game. The semantic-bonus lists are worked out from the game's word vectors by the rule in its code, and checked against that code run offline on 408 buildings: every share agrees except for words tied on a list. The 13 pairs a running game had recorded all come out as pairs. Not covered: high-score bonuses, communal quests and enemy stats. The open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a> by Mootzfeldt covers several of those.</p>
+<p class="src">Hint, mastery, letter-upgrade, relic and draw rules are ported from the game's code and checked against that code run offline; the starting letters were also checked against a running game. The metaword gains are checked against that code run offline, and one word against a running game; how rows are found on the map is read from the code and not checked in play. The semantic-bonus lists are worked out from the game's word vectors by the rule in its code, and checked against that code run offline on 408 buildings: every share agrees except for words tied on a list. The 13 pairs a running game had recorded all come out as pairs. Not covered: high-score bonuses, communal quests and enemy stats. The open-source <a href="https://github.com/Mootzfeldt/TowersOfBabbleWordFinder">Towers of Babble Word Finder</a> by Mootzfeldt covers several of those.</p>
 """
     return page("Towers of Babble rules: stats, level tiers, level mods and quests | Babbletiles",
                 "Rules reference for Towers of Babble: how words become towers, harvesters and modifiers, stat formulas, the eight difficulty tiers, every level mod with how often it appears, and every quest.",
@@ -762,7 +769,7 @@ def feedback_page():
 <li>The word rules are compared with the game's own rule check on about 285,000 word and level pairs.</li>
 <li>Level tiers, level mods, quests, hint order, relic offers and starting letters are compared with output from the game's own code, run offline.</li>
 <li>Reading the game's window was tested on the store screenshots and on a running game in one window size.</li>
-<li>Metaword rules were read from the game's code and not checked in a running game.</li>
+<li>How the game finds metaword rows on the map was read from its code and not checked in a running game. What a metaword gives is checked against the code and, for one word, against a running game.</li>
 </ul>
 <p>The <a href="about.html">About</a> page lists the limits in full.</p>
 

@@ -108,4 +108,23 @@ const say = (ok, text) => { console.log((ok ? "ok   " : "FAIL ") + text); if (!o
   say(arial, `font-shaped letters are read on the Arial Bold racks`);
   console.log(`     across all six fonts: ${fontOk}/${fontN} of the font-shaped letters`);
 }
+// ---- D. The rack's own look: rows 17 slots wide, upgraded letters, and the dimmed rack (pictures from design/ref/live/more.tsv)
+{
+  const byName = (n) => cases.find((x) => x.name === n), have = ["live2", "live3", "live4", "live5"].every(byName);
+  if (!have) console.log("D. (skipped: the later pictures of the running game are not on this machine)");
+  else {
+    console.log("D. Rows of 17, upgraded letters and the dimmed rack");
+    const lit = R.readRack(load(byName("live2"))), dim3 = R.readRack(load(byName("live3"))), dim4 = R.readRack(load(byName("live4"))), two = R.readRack(load(byName("live5")));
+    say(lit && lit.letters.length === 16 && lit.tiles.every((t) => t.row === 0) && lit.tiles[15].col === 15, `16 tiles in one row are read to the last: ${lit && lit.letters}`);
+    const tints = (r) => r.tiles.filter((t) => t.tint).map((t) => t.ch + ":" + t.tint).join(" ");
+    say(lit && !lit.dim && tints(lit) === "z:gold s:silver m:silver", `a lit rack shows its upgraded letters: ${lit && tints(lit)}`);
+    say(dim3 && dim3.dim && dim3.letters === byName("live3").rack && !tints(dim3) && dim4 && dim4.dim && dim4.letters === byName("live4").rack && !tints(dim4),
+      `a dimmed rack is read from one picture, and none of its tiles counts as upgraded: ${dim3 && dim3.letters}, ${dim4 && dim4.letters}`);
+    // while a shared window is watched the page passes the rack's place from the frame before
+    const g = lit && { x0: lit.x0, y0: lit.y0, size: lit.size, pitch: lit.pitch }, again = R.readRack(load(byName("live3")), g);
+    say(again && again.dim && again.letters === byName("live3").rack && !tints(again), `the same with the rack's place known from an earlier frame`);
+    say(two && two.letters === byName("live5").rack && two.tiles.filter((t) => t.row === 1).map((t) => t.ch + (t.tint ? ":" + t.tint : "")).join(" ") === "z:gold s:silver o" && two.tiles.filter((t) => t.row === 0).length === 17,
+      `two rows: 17 in the first, and the second row read from its first slot although its first two tiles are tinted: ${two && two.letters}`);
+  }
+}
 process.exit(failed ? 1 : 0);

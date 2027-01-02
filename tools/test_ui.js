@@ -16,6 +16,7 @@ const BASE = process.env.BR_URL || "http://127.0.0.1:8765/index.html?nolink";   
   try {
     await c.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     for (let k = 0; k < 40 && !(await ev(`!!(window.BR && BR.db && BR.levels)`)); k++) await sleep(250);
+    await ev(`(() => { try { localStorage.removeItem("babbletiles.eloquent"); } catch (e) {} })()`);      // a tick kept by an earlier run
     // ---- start screen
     say(await ev(`!document.getElementById("splash").hidden && BR.S.splash === true`), "a bare address opens on the start screen");
     say(await ev(`["sp-share", "sp-type", "sp-plan"].every((id) => { const el = document.getElementById(id); return el && el.offsetParent !== null; })`), "it offers a Share your rack button, a field to type into and a link to the loadout planner");
@@ -257,6 +258,62 @@ const BASE = process.env.BR_URL || "http://127.0.0.1:8765/index.html?nolink";   
     await sleep(500);
     const m3b = await ev(`(() => { const want = BR.E.search(BR.db, { pattern: "b_th", patStart: 2, patEnd: 1 }).ids.length, names = [...BR.E.search(BR.db, { pattern: "b_th", patStart: 2, patEnd: 1 }).ids].map((i) => BR.db.words[i]); return document.getElementById("status").textContent.replace(/\\. Grey.*$/, "") + " | engine " + want + " | " + ["baths", "bathes", "sabbath"].map((w) => (names.includes(w) ? w : "-" + w)).join(" ") + " | " + location.hash; })()`);
     say(/^(\d+) words fit B_TH with up to 2 spaces before and up to 1 space after \| engine \1 \| baths -bathes -sabbath \| #m=p&p=b_th&pb=2&pa=1$/.test(m3b), "the room boxes limit the spaces before and after: BATHS fits, BATHES and SABBATH do not: " + m3b);
+    // ---- what a metaword gives its row, and the ELOQUENT talent
+    await go("m=p&p=h?has");
+    const gainOf = `(() => { const c = [...document.querySelectorAll(".card")].find((x) => x.querySelector(".w").textContent === "hahas"); return (c ? [...c.querySelectorAll(".st .mg")].map((x) => x.textContent).join(", ") : "no card") + " | " + decodeURIComponent(location.hash) + " | kept " + localStorage.getItem("babbletiles.eloquent"); })()`;
+    const mg1 = await ev(gainOf);
+    await ev(`document.getElementById("pat-talent").click()`);
+    await sleep(700);
+    const mg2 = await ev(gainOf);
+    await ev(`[...document.querySelectorAll(".card")].find((x) => x.querySelector(".w").textContent === "hahas").click()`);
+    await sleep(300);
+    const mg3 = await ev(`(([...document.querySelectorAll("#detail .d-sec")].find((x) => /As a metaword/.test(x.textContent)) || {}).textContent || "").replace(/\\s+/g, " ")`);
+    await ev(`document.getElementById("pat-talent").click()`);
+    await sleep(700);
+    const mg4 = await ev(gainOf);
+    say(mg1 === "+2.4 RANGE, +36.13 SLOW | #m=p&p=h?has | kept null" && mg2 === "+3 RANGE, +45.16 SLOW | #m=p&p=h?has&pe=1 | kept 1" && /gives every building in its row \+3 range, \+45\.16 slow\./.test(mg3) && mg4 === mg1,
+      "a metaword's card lists what each building in its row gains; the ELOQUENT tick raises half to 62.5%, is kept, and shows in the details: " + mg1 + " -> " + mg2 + " -> " + (mg3.match(/gives every building[^.]*\.\d+[^.]*\./) || [""])[0]);
+    // ---- a save that holds the talent ticks the box for the visit without storing it
+    await ev(`BR.loadSave(JSON.stringify({ keys: ["sns_unlocked_v1", "sns_rank_v2", "sns_talents_v3"], values: ["OAT", "5", "0,1,1,1,0,-1,-1,-1"] }))`);
+    await sleep(500);
+    const sv1 = await ev(`document.getElementById("pat-talent").checked + " | kept " + localStorage.getItem("babbletiles.eloquent")`);
+    await ev(`BR.loadSave(JSON.stringify({ keys: ["sns_unlocked_v1", "sns_rank_v2", "sns_talents_v3"], values: ["OAT", "5", "0,1,1,1,1,-1,-1,-1"] }))`);
+    await sleep(500);
+    const sv2 = await ev(`String(document.getElementById("pat-talent").checked)`);
+    say(sv1 === "true | kept null" && sv2 === "false", "a save file with the ELOQUENT talent ticks the box for this visit, and one without it clears the tick: " + sv1 + " -> " + sv2);
+    // ---- cursed words: most have no level and cannot be collected
+    await go("r=yeetsus");
+    await ev(`document.querySelector('[data-morestats="T"]').click()`);
+    await sleep(250);
+    await ev(`document.querySelector('[data-stat="curse"][data-col="T"]').click()`);
+    await sleep(400);
+    const cardOf = (w) => `[...document.querySelectorAll("#cards-T .card")].find((x) => x.querySelector(".w").textContent === "${w}")`;
+    const cu1 = await ev(`(document.querySelector("#status .cnote") || {}).textContent + " | yeet: " + ((${cardOf("yeet")}.querySelector(".nocol") || {}).textContent || "-") + " | sus: " + ((${cardOf("sus")}.querySelector(".nocol") || {}).textContent || "-")`);
+    await ev(`${cardOf("yeet")}.click()`); await sleep(300);
+    const cu2 = await ev(`/It cannot be collected\\. No level is named YEET/.test(document.getElementById("detail").textContent)`);
+    await ev(`${cardOf("sus")}.click()`); await sleep(300);
+    const cu3 = await ev(`/Clearing the level SUS adds it to your collection/.test(document.getElementById("detail").textContent)`);
+    await ev(`(() => { document.querySelector('[data-stat="curse"][data-col="T"]').click(); document.querySelector('[data-morestats="T"]').click(); })()`);      // the filter off and the column's chips as they were
+    await sleep(250);
+    await go("m=l");
+    // the save loaded above set a rank and may have left "only what I have unlocked" ticked: list every difficulty for every rank
+    await ev(`(() => { const own = document.getElementById("own-only"); if (own && own.checked) own.click(); const r = document.getElementById("rank"); r.value = "8"; r.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+    await sleep(300);
+    await ev(`document.querySelector('#tiers [data-view="all"]').click()`);
+    await sleep(300);
+    await ev(`document.getElementById("stats-more").click()`);
+    await sleep(300);
+    await ev(`document.querySelector('#stats [data-stat="curse"]').click()`);
+    await sleep(500);
+    const cu4 = await ev(`(document.querySelector("#status .cnote") || {}).textContent + " | cards " + document.querySelectorAll("#out .card").length + " | all cursed " + [...document.querySelectorAll("#out .card")].every((c) => BR.E.record(BR.db, +c.dataset.i).cursed)`);
+    await ev(`(() => { document.querySelector('#stats [data-stat="curse"]').click(); document.getElementById("stats-more").click(); document.querySelector('#tiers [data-view="t6"]').click(); })()`);
+    await sleep(300);
+    say(/^Curse comes only from cursed words\. (\d+) of the game's (\d+) have no level, so they cannot be collected .* \| yeet: cannot be collected \| sus: -$/.test(cu1) && cu2 && cu3 && /^Curse comes only from cursed words\. (\d+) of the game's \d+ name a level .* the other \d+ have no level and cannot be collected, so they are not in this planner\. \| cards \1 \| all cursed true$/.test(cu4),
+      "a Curse filter says which cursed words can be collected, in the finder and in the planner; a cursed word with no level says so on its card and in its details: " + cu1.slice(0, 120) + " ... | " + cu2 + " | " + cu3 + " | " + cu4.slice(0, 70) + " ... " + cu4.slice(-30));
+    // ---- the rack keeps the game's rows of 17
+    await go("r=iidegznovsmvugrlas");
+    const rk = await ev(`(() => { const t = [...document.querySelectorAll("#rack .tile")], top = t[0].offsetTop; return t.length + " tiles | first row " + t.filter((x) => x.offsetTop === top).length + " | tile 18 below " + (t[17].offsetTop > top) + " under tile 1 " + (Math.abs(t[17].offsetLeft - t[0].offsetLeft) < 2); })()`);
+    say(rk === "18 tiles | first row 17 | tile 18 below true under tile 1 true", "the rack shows 17 tiles to a row, as the game does: " + rk);
     await go("m=p&p=b_th&r=sailbadges");
     await ev(`[...document.querySelectorAll(".card")].find((x) => x.querySelector(".w").textContent === "beth").click()`);
     await sleep(250);

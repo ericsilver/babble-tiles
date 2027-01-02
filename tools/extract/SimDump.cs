@@ -361,6 +361,7 @@ static class SimDump
         if (on("tags")) Tags();
         if (on("hints")) Hints();
         if (on("apply")) Apply();
+        if (on("meta")) MetaGains();
         if (on("quests")) Quests();
         if (on("goals")) Goals();
         if (on("sem")) Semantic();
@@ -1087,6 +1088,43 @@ static class SimDump
             masks.Clear();
         }
         Console.WriteLine("apply: " + n + " words");
+    }
+
+    // ---------------------------------------------------------------- metaword gains (MetaWords.MakeSource)
+    // What every building in a row gains while the row spells a word, with and without the ELOQUENT talent
+    // (+25% meta-word effect). Cursed words take the game's own cursed definition, as MetaWords.CollectRun does.
+    static void MetaGains()
+    {
+        Type mwT = T("Sim.MetaWords"), srcT = T("Sim.MetaWordSource");
+        MethodInfo make = Mi(mwT, "MakeSource"), cursedDef = Mi(mwT, "CursedMetaDef"), isCursed = Mi(cwT, "Contains");
+        int[] picks = (int[])Get(talT, null, "_picks"); int keep = picks[4], n = 0;
+        Func<object, string> show = d => { var m = d as Dictionary<string, float>; return m == null || m.Count == 0 ? "-" : string.Join(" ", m.Select(kv => kv.Key + ":" + Bits(kv.Value))); };
+        using (var w = Open("sim_meta.tsv"))
+        {
+            w.WriteLine("#word	kind	eloquent	adds stat:bits	mults	specials");
+            var keys = byWord.Keys.Cast<string>().ToList();
+            var cursed = ((IEnumerable<string>)Call(Mi(cwT, "get_All"), null)).ToList();
+            var words = new List<string>();
+            for (int k = 0; k < keys.Count; k += 23) words.Add(keys[k]);
+            foreach (string c in cursed) if (!words.Contains(c)) words.Add(c);
+            foreach (string c in new[] { "hahas" }) if (byWord.Contains(c) && !words.Contains(c)) words.Add(c);      // a gain read off a running game: +3 range, +45.16 slow with the talent
+            foreach (string word in words)
+            {
+                bool cw = (bool)Call(isCursed, null, word);
+                object def = cw ? Call(cursedDef, null, word) : byWord[word];
+                string kind = (string)Get(udefT, def, "kind");
+                if (kind == "FACTORY") continue;
+                for (int e = 0; e < 2; e++)
+                {
+                    picks[4] = e == 1 ? 0 : -1;
+                    object src = Call(make, null, def, false);
+                    w.WriteLine(word + "\t" + (cw ? "CURSED" : kind) + "\t" + e + "\t" + show(Get(srcT, src, "adds")) + "\t" + show(Get(srcT, src, "mults")) + "\t" + show(Get(srcT, src, "specials")));
+                }
+                n++;
+            }
+            picks[4] = keep;
+        }
+        Console.WriteLine("meta: " + n + " words, each with and without the talent");
     }
 
     // ---------------------------------------------------------------- mastery goals of every level word

@@ -5,7 +5,7 @@
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmt = (v, d = 2) => { const s = (+v).toFixed(d); return s.indexOf(".") < 0 ? s : s.replace(/0+$/, "").replace(/\.$/, ""); };
-  const PAGE = 60, RACK_MAX = 45, RACK_COLS = 15;
+  const PAGE = 60, RACK_MAX = 45, RACK_COLS = 17;      // the game's rack is 17 slots to a row
   const TIER_COLOR = ["--t0", "--t1", "--t2", "--t3", "--t4", "--t5", "--t6", "--t7"];
   const SLOTS_BY_RANK = [1, 1, 2, 3, 3, 3, 4, 5, 5];
   const KIND_CLASS = (r) => (r.cursed ? "k-C" : "k-" + r.kind);
@@ -30,7 +30,7 @@
     shown: { T: PAGE, H: PAGE, M: PAGE, L: PAGE * 2 }, allStats: false,
     quests: [], questAll: false, questKeep: true, adjacent: false, side: "rules",
     rackBase: null, plan: null, tint: {}, save: null, onlyOwned: false,
-    pat: "", patShown: "", patBefore: true, patAfter: true, patMaxB: 0, patMaxA: 0, patMirror: false, patCan: false,      // Metaword Finder: the letters placed, and its options (patMax 0 is no limit)
+    pat: "", patShown: "", patBefore: true, patAfter: true, patMaxB: 0, patMaxA: 0, patMirror: false, patCan: false, patTalent: false,      // Metaword Finder: the letters placed, and its options (patMax 0 is no limit)
     colStats: { T: new Set(), H: new Set(), M: new Set() }, colMore: { T: false, H: false, M: false }, colSort: { T: "", H: "", M: "" },      // the stat chips of each column
     questOnly: "",                                   // one quest the list is limited to, while it is pressed
     sem: { text: "", hosts: [], only: true },        // Semantic bonus: the buildings named in the Modifiers column, and whether other modifiers are hidden
@@ -289,7 +289,9 @@
   /** In a word's details: which of its letters are placed, which are still to build, and what the rack can start. */
   function metaDetailHtml(r) {
     const pat = metaPattern(), f = pat.len ? E.fitWord(r.word, pat, patB(), patA(), S.patMirror) : null;
-    const gain = `<p>As a metaword it gives every building in its row half of ${r.kind === "Q" || r.kind === "A" ? "what this modifier adds" : "this word's bonuses over a plain building, and half of its specials"}, before talents and relics.</p>`;
+    const parts = metaGainParts(r), share = S.patTalent ? "62.5% (one half, raised by the ELOQUENT talent)" : "half";
+    const gain = (parts.length ? `<p>As a metaword it gives every building in its row <b>${esc(parts.join(", ").toLowerCase())}</b>.</p>` : `<p>As a metaword it gives its row nothing: the word has no bonus over a plain building.</p>`) +
+      `<p class="hint">That is ${share} of ${r.kind === "Q" || r.kind === "A" ? "what this modifier adds" : "what this word's stats add over a plain building, and of its specials"}.${S.patTalent ? "" : " The ELOQUENT talent raises the share to 62.5%: tick it in the Metaword Finder."} A building in a row and a column gains from both, and the CRUCIVERBALIST relic triples the gains of a building that stands in two metawords.</p>`;
     if (!f) return `<div class="d-sec"><h3>As a metaword</h3>${gain}</div>`;
     const P = f.reversed ? pat.back : pat, need = metaNeeds(r.word, f);
     let row = "";
@@ -304,9 +306,20 @@
       `<p class="mw-need"><span>${metaStarts ? "Buildings your rack spells that start with" : "Buildings that start with"}</span> ${need.map(btn).join(" ")}</p>${gain}</div>`;
   }
 
-  function statBits(r, rules) {
+  /** The share of a word's bonuses that its row gains: one half, and 62.5% with the ELOQUENT talent. */
+  const metaStrength = () => (S.patTalent ? 0.625 : 0.5);
+  const META_STAT = { toughness: "HP", harvest_range: "Harvest Range" };
+  const metaStat = (k) => META_STAT[k] || E.STAT_LABEL[k] || k.replace(/_/g, " ");
+  /** What every building in a row gains while the row spells this word, as the game lists it: +3 range, +45.16 slow. */
+  const metaGainParts = (r) => E.metaGain(r, meta.base, metaStrength()).map(([stat, op, v]) => `${op === "mult" ? "\u00d7" + fmt(v) : "+" + fmt(v)} ${metaStat(stat)}`);
+
+  function statBits(r, rules, asMeta) {
     const out = [], B = meta.base;
-    if (r.kind === "T") {
+    if (asMeta) {
+      const g = metaGainParts(r);
+      for (const x of g) out.push(`<span class="sp mg">${esc(x.toUpperCase())}</span>`);
+      if (!g.length) out.push("<span>no gain for the row</span>");
+    } else if (r.kind === "T") {
       if (Math.abs(r.damage - B.T.d) > 0.005) out.push(`<span>DMG <b>${fmt(r.damage)}</b></span>`);
       if (Math.abs(r.interval - B.T.i) > 0.0005) out.push(`<span>ATK SPD <b>${fmt(r.attackSpeed)}</b></span>`);
       if (Math.abs(r.range - B.T.r) > 0.005) out.push(`<span>RANGE <b>${fmt(r.range)}</b></span>`);
@@ -322,8 +335,9 @@
     } else {
       for (const [stat, op, v] of r.deltas) out.push(`<span class="sp">${op === "mult" ? "×" + fmt(v, 3) : (v >= 0 ? "+" : "") + fmt(v)} ${E.STAT_LABEL[stat].toUpperCase()}</span>`);
     }
-    for (const [name, v] of r.specials) out.push(`<span class="sp">${E.STAT_LABEL[name].toUpperCase()} ${fmt(v)}</span>`);
+    if (!asMeta) for (const [name, v] of r.specials) out.push(`<span class="sp">${E.STAT_LABEL[name].toUpperCase()} ${fmt(v)}</span>`);
     if (!out.length) out.push("<span>plain stats</span>");
+    if (r.cursed && !r.isLevel) out.push(`<span class="nocol" title="No level has this name, so this cursed word never joins your collection. It is made from the rack only.">cannot be collected</span>`);
     questsShown().forEach((k, at) => {
       if (isLetterQuest(k)) { const c = db.counts[r.i * 26 + k.charCodeAt(7) - 97]; if (c) out.push(`<span class="qb" title="Quest ${at + 1}">${c} × ${k.charAt(7).toUpperCase()}</span>`); }
       else if (isWordQuest(k)) { if (k.slice(5) === r.word) out.push(`<span class="qb" title="Quest ${at + 1}">the quest's word</span>`); }
@@ -358,7 +372,7 @@
     const star = S.save && S.save.mastery[r.word] === 7 ? ' <span class="star" title="Mastered">★</span>' : "", own = loadout && S.save && S.save.unlocked.has(r.word) ? ' <span class="own" title="In your collection">owned</span>' : "";
     const card = `<button type="button" class="card ${KIND_CLASS(r)}${sp ? " sponsored" : ""}" data-i="${i}"${i === S.sel ? ' aria-current="true"' : ""}${sp && sp.color ? ` style="--fc:${sp.color}"` : ""}>` +
       `${blkHtml(r)}<span class="w">${fit ? metaWordHtml(r.word, fit) : r.word}${star}${own}</span>${sp ? SP.flag(sp) : ""}<span class="meta">${meta2}</span>` +
-      `<span class="st">${statBits(r, rules)}</span>${sp ? sponsorAdHtml(sp) : ""}</button>`;
+      `<span class="st"${S.mode === "meta" ? ' title="What every building in the row gains from this word"' : ""}>${statBits(r, rules, S.mode === "meta")}</span>${sp ? sponsorAdHtml(sp) : ""}</button>`;
     const W = r.word.toUpperCase(), inL = loadout && S.loadout.includes(r.word), full = loadout && !inL && S.loadout.length >= 5;
     const slot = !loadout ? "" : `<button type="button" class="lo${inL ? " in" : ""}" data-lo="${i}"${full ? " disabled" : ""} aria-label="${inL ? `Take ${W} out of the loadout` : `Put ${W} in the loadout`}" title="${inL ? "In your loadout. Press to take it out." : full ? "The loadout is full: take a building out first" : "Put this building in a loadout slot"}">${inL ? "\u2212" : "+"}</button>`;
     const acts = `<span class="cact">${favHtml(i, r.word)}${slot}</span>`;
@@ -401,7 +415,7 @@
       cols.hidden = true;
       const n = ids.length, show = Math.min(n, S.shown.L);
       status.innerHTML = `<b>${n.toLocaleString("en-US")}</b> collectible ${n === 1 ? "building" : "buildings"}` +
-        (last.blocked ? `, ${last.blocked.toLocaleString("en-US")} more ruled out by the starting-building restrictions` : "") + ".";
+        (last.blocked ? `, ${last.blocked.toLocaleString("en-US")} more ruled out by the starting-building restrictions` : "") + "." + cursedNoteHtml();
       let h = `<div class="cols" style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr))">`;
       for (let k = 0; k < show; k++) h += cardHtml(ids[k], rules, 0);
       h += "</div>";
@@ -417,9 +431,9 @@
     for (const k of "THM") $("n-" + k).textContent = groups[k].length.toLocaleString("en-US");
     if (metaMode) status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word fits" : "words fit"} <b>${esc(patText())}</b>${roomText()}. ` +
       (metaPattern().fixed ? "Grey letters are placed and underlined letters are still to build" : "No letter is placed yet, so every letter is still to build") +
-      (metaStarts ? "; a red one starts no building your rack can spell now." : ".") + questOnlyHtml();
+      (metaStarts ? "; a red one starts no building your rack can spell now." : ".") + questOnlyHtml() + cursedNoteHtml();
     else status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word" : "words"} from <b>${esc(S.rack.toUpperCase())}</b>` +
-      (last.blocked ? `. ${last.blocked.toLocaleString("en-US")} more are refused by the level's rules.` : ".") + questOnlyHtml();
+      (last.blocked ? `. ${last.blocked.toLocaleString("en-US")} more are refused by the level's rules.` : ".") + questOnlyHtml() + cursedNoteHtml();
     const best = semNow();
     orderColumns(groups, best);
     paintSem(groups.M, best);
@@ -549,6 +563,25 @@
     return "";
   }
   /** After the count: the one quest the list is limited to, with the way back. */
+  /** How many cursed words the game has, and how many of them name a level (only those can be collected). */
+  let cursedTally = null;
+  function cursedCounts() {
+    if (!cursedTally && db) {
+      cursedTally = { all: 0, levels: 0 };
+      for (let i = 0; i < db.n; i++) if (db.smask[i] & E.BIT.curse) { cursedTally.all++; if (db.isLevel[i]) cursedTally.levels++; }
+    }
+    return cursedTally || { all: 0, levels: 0 };
+  }
+  /** Shown while a filter asks for Curse or for cursed words: most of them can never join a collection. */
+  function cursedNoteHtml() {
+    const loadout = S.mode === "loadout";
+    const on = loadout ? S.stats.has("curse") : S.colStats.T.has("curse") || questsShown().includes("cursed");
+    if (!on) return "";
+    const c = cursedCounts(), rest = c.all - c.levels;
+    return ` <span class="cnote">` + (loadout
+      ? `Curse comes only from cursed words. ${c.levels} of the game's ${c.all} name a level and join your collection when you clear it; the other ${rest} have no level and cannot be collected, so they are not in this planner.`
+      : `Curse comes only from cursed words. ${rest} of the game's ${c.all} have no level, so they cannot be collected or brought in a loadout: they are made from the rack only. The other ${c.levels} are collected by clearing the level of that name.`) + `</span>`;
+  }
   function questOnlyHtml() {
     return S.questOnly ? ` Only the words for the quest <b>${esc(questLabel(S.questOnly).toUpperCase())}</b>. <button type="button" class="more" data-act="quest-all">List all words</button>` : "";
   }
@@ -682,7 +715,9 @@
       for (const [name, v] of r.specials) h += `<p class="sp-line"><b>${esc(E.STAT_LABEL[name])} ${fmt(v)}</b> ${specialText(name, v)}</p>`;
       h += "</div>";
     }
-    if (r.cursed) h += `<div class="d-sec"><h3>Cursed word</h3><p>Built as a tower with plain stats and a Curse. Each cursed tower also rolls one random penalty when built:</p><ul class="mods">${meta.curseEffects.map((x) => `<li class="info">${esc(x)}</li>`).join("")}</ul></div>`;
+    if (r.cursed) h += `<div class="d-sec"><h3>Cursed word</h3><p>Built as a tower with plain stats and a Curse. Each cursed tower also rolls one random penalty when built:</p><ul class="mods">${meta.curseEffects.map((x) => `<li class="info">${esc(x)}</li>`).join("")}</ul>` +
+      (r.isLevel ? `<p>Clearing the level ${r.word.toUpperCase()} adds it to your collection. Brought in a loadout it is still a cursed tower and rolls a penalty at the start of the level.</p>`
+        : `<p class="nocol-p"><b>It cannot be collected.</b> No level is named ${r.word.toUpperCase()}, so it never joins your collection or a loadout. It is made from the rack only. ${cursedCounts().all - cursedCounts().levels} of the game's ${cursedCounts().all} cursed words are like this.</p>`) + `</div>`;
     if (r.classes && r.classes.length) {
       const need = (c) => c[2].map(([k, v]) => (k === "harvest_interval" ? `a harvest every ${fmt(v)}s or less` : `${(E.STAT_LABEL[k] || k.replace(/_/g, " ")).toLowerCase()} ${fmt(v)}+`)).join(" and ");
       h += `<div class="d-sec d-cls"><h3>Secret ${r.classes.length === 1 ? "class" : "classes"} met by its own stats</h3>` + r.classes.map((name) => { const c = E.CLASSES.find((x) => x[0] === name); return `<p><span class="cls">${esc(name)}</span> ${esc(c[3])} <small>Needs ${esc(need(c))}.</small></p>`; }).join("") +
@@ -939,7 +974,17 @@
     return h + `<p class="hint">Mastery opens at rank 5. Doing all three goals with the word in your loadout masters it.</p></div>`;
   }
   /** The player's own progress: from the game's save file, or from the game link. */
+  /** The ELOQUENT talent is the player's own, so it is kept in this browser between visits. */
+  const TALENT_KEY = "babbletiles.eloquent";
+  function talentKept() { try { return localStorage.getItem(TALENT_KEY) === "1"; } catch (e) { return false; } }
+  /** keep: the player ticked the box, so the choice is stored. A save file or the game link sets it for this visit only. */
+  function setTalent(on, keep) {
+    S.patTalent = !!on;
+    if (keep) try { if (on) localStorage.setItem(TALENT_KEY, "1"); else localStorage.removeItem(TALENT_KEY); } catch (e) { /* private mode: the tick still holds for this visit */ }
+    const box = $("pat-talent"); if (box) box.checked = S.patTalent;
+  }
   function setSave(save, source) {
+    if (typeof save.eloquent === "boolean" && save.eloquent !== S.patTalent) setTalent(save.eloquent, false);
     S.save = { rank: save.rank | 0, unlocked: new Set((save.unlocked || []).map((w) => String(w).toLowerCase())), mastery: save.mastery || {}, rackBonus: save.rackBonus | 0, source };
     $("own-row").hidden = false;
     $("l-save-note").textContent = `${S.save.unlocked.size} buildings unlocked, ${Object.values(S.save.mastery).filter((m) => m === 7).length} mastered, rank ${S.save.rank} (${source.replace(", updated", "")}).`;
@@ -1037,7 +1082,7 @@
     if (!hunt.running) { renderLevel(); return; }
     // 10 tiles are dealt, plus 2 for each rack talent, less the level's rack penalty: the hand's length tells the talents
     const rackBonus = Math.max(0, hand.length - 10 + (mods.rackSizePenalty || 0)), span = 2147483648 / hunt.total;
-    const src = `importScripts(${JSON.stringify(new URL("sim.js?v=1", location.href).href)});onmessage=function(e){var m=e.data;if(m.data)BabbleSim.init(m.data);var r=BabbleSim.findDraftSeeds(m.job);postMessage({seeds:r.seeds});};`;
+    const src = `importScripts(${JSON.stringify(new URL("sim.js?v=2", location.href).href)});onmessage=function(e){var m=e.data;if(m.data)BabbleSim.init(m.data);var r=BabbleSim.findDraftSeeds(m.job);postMessage({seeds:r.seeds});};`;
     let next = 0;
     const mine = hunt, give = (w, first) => { if (next >= mine.total) return false; const k = next++; w.postMessage({ data: first ? SIM.data : null, job: { hand, mods, rackBonus, from: k * span, to: (k + 1) * span } }); return true; };
     const n = Math.max(1, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
@@ -1168,7 +1213,7 @@
   }
   function renderRack() {
     const rack = $("rack"), input = $("rack-in");
-    const n = S.rack.length, many = small.matches && n >= 20, cols = small.matches && !many ? 10 : RACK_COLS;      // a phone held upright: 10 to a row, 15 from 20 tiles up
+    const n = S.rack.length, many = small.matches && n >= 20, cols = small.matches ? (many ? 15 : 10) : RACK_COLS;      // a phone held upright: 10 to a row, 15 from 20 tiles up; wider screens keep the game's 17
     // Side by side with its buttons the rack always ends in an empty slot for the next letter. In the bar of a narrow screen a row of nothing but empty slots is left out.
     const rows = Math.max(1, Math.ceil((n + (n < RACK_MAX && !narrow.matches ? 1 : 0)) / cols)), total = Math.min(RACK_MAX, rows * cols);
     rack.classList.toggle("many", many);
@@ -1489,7 +1534,7 @@
     if ($("level").classList.contains("open")) foldLevel(false);      // the planner's Restrictions button and the finders' line share the panels: one open at a time
     for (const t of document.querySelectorAll(".tabs button")) t.setAttribute("aria-selected", t.dataset.mode === S.mode);
     if (S.mode !== "rack") hideSplash();
-    $("pat").value = patText(); $("pat-before").checked = S.patBefore; $("pat-after").checked = S.patAfter; $("pat-mirror").checked = S.patMirror; $("pat-can").checked = S.patCan;
+    $("pat").value = patText(); $("pat-before").checked = S.patBefore; $("pat-after").checked = S.patAfter; $("pat-mirror").checked = S.patMirror; $("pat-can").checked = S.patCan; $("pat-talent").checked = S.patTalent;
     paintRoom();
     renderSort(); renderChips(); renderLevel(); update();
   }
@@ -1536,6 +1581,7 @@
         if (!S.patAfter) p.set("pa", "0"); else if (S.patMaxA > 0) p.set("pa", String(S.patMaxA));
         if (S.patMirror) p.set("pm", "1");
         if (S.patCan) p.set("pc", "1");
+        if (S.patTalent) p.set("pe", "1");
       }
       if (S.rack) p.set("r", S.rack);
       if (S.level) p.set("lv", S.level);
@@ -1557,7 +1603,7 @@
     const p = new URLSearchParams(location.hash.slice(1));
     if (p.get("m") === "l") S.mode = "loadout";
     if (p.get("m") === "p") S.mode = "meta";
-    S.pat = E.patternOf(p.get("p")).text; S.patShown = patClean(p.get("p") || ""); S.patBefore = p.get("pb") !== "0"; S.patAfter = p.get("pa") !== "0"; S.patMirror = p.get("pm") === "1"; S.patCan = p.get("pc") === "1";
+    S.pat = E.patternOf(p.get("p")).text; S.patShown = patClean(p.get("p") || ""); S.patBefore = p.get("pb") !== "0"; S.patAfter = p.get("pa") !== "0"; S.patMirror = p.get("pm") === "1"; S.patCan = p.get("pc") === "1"; S.patTalent = p.get("pe") === "1" || (!p.has("pe") && talentKept());
     S.patMaxB = roomNum(p.get("pb")); S.patMaxA = roomNum(p.get("pa"));
     if (p.get("r")) S.rack = cleanRack(p.get("r"));
     if (p.get("lv")) S.level = E.cleanWord(p.get("lv"));
@@ -1634,7 +1680,7 @@
     if (window.BabbleReader) return Promise.resolve(window.BabbleReader);
     if (!readerLoading) readerLoading = new Promise((res, rej) => {
       const add = (src, next) => { const el = document.createElement("script"); el.src = src; el.onload = next; el.onerror = () => { readerLoading = null; rej(new Error("reader")); }; document.head.appendChild(el); };
-      add("reader-data.js?v=2", () => add("reader.js?v=2", () => res(window.BabbleReader)));
+      add("reader-data.js?v=2", () => add("reader.js?v=3", () => res(window.BabbleReader)));
     });
     return readerLoading;
   }
@@ -1657,6 +1703,7 @@
   }
   /** Letters whose tiles the game shows tinted: an upgrade bought with crystal. */
   function takeTints(rack) {
+    if (rack.dim) return false;               // a dimmed rack shows no tints: keep the ones read before
     const tint = {};
     for (const t of rack.tiles) if (t.tint === "silver" || t.tint === "gold" || t.tint === "diamond") tint[t.ch] = t.tint;
     const same = Object.keys(tint).length === Object.keys(S.tint).length && Object.keys(tint).every((k) => S.tint[k] === tint[k]);
@@ -1668,7 +1715,7 @@
   /** A quick fingerprint of the part of the frame that holds the rack and the level name: the frame is read again only when it changes. */
   function bandPrint(img, g) {
     const W = img.width, H = img.height, d = img.data;
-    const x0 = Math.max(0, Math.round(g.x0 - g.pitch * 11)), x1 = Math.min(W, Math.round(g.x0 + g.pitch * 15.5));
+    const x0 = Math.max(0, Math.round(g.x0 - g.pitch * 11)), x1 = Math.min(W, Math.round(g.x0 + g.pitch * 17.5));
     let h = 2166136261;
     const band = (ya, yb) => { for (let y = Math.max(0, Math.round(ya)); y < Math.min(H, Math.round(yb)); y += 3) for (let x = x0, p = (y * W + x0) * 4; x < x1; x += 3, p += 12) h = Math.imul(h ^ ((d[p] >> 2) + (d[p + 1] >> 2) * 64 + (d[p + 2] >> 2) * 4096), 16777619); };
     band(g.y0 - g.pitch * 0.2, g.y0 + g.pitch * 3.1);
@@ -2028,6 +2075,7 @@
     $("reset").addEventListener("click", resetFilters);
     $("pat").addEventListener("input", (e) => setPat(e.target.value, true));
     for (const [id, key] of [["pat-before", "patBefore"], ["pat-after", "patAfter"], ["pat-mirror", "patMirror"], ["pat-can", "patCan"]]) $(id).addEventListener("change", (e) => { S[key] = e.target.checked; S.shown.T = S.shown.H = S.shown.M = PAGE; paintRoom(); update(); });
+    $("pat-talent").addEventListener("change", (e) => { setTalent(e.target.checked, true); update(); refreshDetail(); });
     for (const [id, key] of [["pat-maxb", "patMaxB"], ["pat-maxa", "patMaxA"]]) $(id).addEventListener("input", (e) => { S[key] = roomNum(e.target.value); S.shown.T = S.shown.H = S.shown.M = PAGE; update(); });
     const text = (id, key) => $(id).addEventListener("input", (e) => { S[key] = E.cleanWord(e.target.value); S.shown.L = PAGE * 2; update(); });
     text("f-starts", "starts"); text("f-ends", "ends"); text("f-contains", "contains");
@@ -2208,7 +2256,7 @@
     if (window.BabbleSim && window.BabbleSim.data) return Promise.resolve(window.BabbleSim);
     if (!simLoading) simLoading = new Promise((res, rej) => {
       const fail = () => { simLoading = null; rej(new Error("sim")); };
-      const el = document.createElement("script"); el.src = "sim.js?v=1"; el.onerror = fail;
+      const el = document.createElement("script"); el.src = "sim.js?v=2"; el.onerror = fail;
       el.onload = () => fetch("data/sim.json" + (CFG.dataVersion ? "?v=" + CFG.dataVersion : "")).then((r) => r.json()).then((j) => { window.BabbleSim.init(j); res(window.BabbleSim); }).catch(fail);
       document.head.appendChild(el);
     });
@@ -2256,8 +2304,8 @@
     S.link = { st, game: st.game, letters: (st.letters && st.letters.upgrades) || {} };
     if (first) { $("st-game").hidden = false; loadSim().then(() => { if (S.side === "game") renderGame(); }).catch(() => {}); }
     if (st.meta && st.meta.unlocked) {
-      const sig = st.meta.unlocked.length + "|" + JSON.stringify(st.meta.mastery || {}) + "|" + st.meta.rank;
-      if (sig !== link.meta) { const again = !!link.meta; link.meta = sig; setSave({ rank: st.meta.rank, unlocked: st.meta.unlocked, mastery: Object.fromEntries(Object.entries(st.meta.mastery || {}).map(([w, m]) => [w.toLowerCase(), m])), rackBonus: st.meta.rackBonus }, again ? "game link, updated" : "game link"); }
+      const sig = st.meta.unlocked.length + "|" + JSON.stringify(st.meta.mastery || {}) + "|" + st.meta.rank + "|" + (st.meta.talentPicks || []).join("");
+      if (sig !== link.meta) { const again = !!link.meta; link.meta = sig; setSave({ rank: st.meta.rank, unlocked: st.meta.unlocked, mastery: Object.fromEntries(Object.entries(st.meta.mastery || {}).map(([w, m]) => [w.toLowerCase(), m])), rackBonus: st.meta.rackBonus, eloquent: Array.isArray(st.meta.talentPicks) ? st.meta.rank >= 5 && st.meta.talentPicks[4] === 0 : undefined }, again ? "game link, updated" : "game link"); }
     }
     let redraw = first;
     if (st.game === "level" && st.rack) {

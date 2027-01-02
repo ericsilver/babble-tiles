@@ -383,6 +383,45 @@
   // ------------------------------------------------------------------------------------------
   const NO_RULES = Object.freeze({});
   /** Level mods (objects with .text) or plain description strings -> rule flags. */
+  /**
+   * MetaWords.MakeSource: what every building in a row gains while the row's first letters spell this word.
+   * strength is the share of the word's bonuses that is handed on: one half, or 0.625 with the ELOQUENT talent
+   * (+25% meta-word effect). A tower or harvester word gives that share of what its stats add over a plain
+   * building of its kind and of its specials; a modifier word gives it of what the modifier adds. A stat the word
+   * does not raise is left out, as the game leaves it out.
+   * Returns [[stat, "add" | "mult" | "special", value]] in the game's order.
+   */
+  function metaGain(r, base, strength) {
+    const f = Math.fround, s = f(strength), adds = [], mults = [], specials = [];
+    const add = (stat, v) => { v = f(v); if (!(v < 0.005)) { const e = adds.find((x) => x[0] === stat); if (e) e[2] = f(e[2] + v); else adds.push([stat, "add", v]); } };
+    const special = (stat, v) => { v = f(v); if (!(v < 0.005)) { const e = specials.find((x) => x[0] === stat); if (e) e[2] = f(e[2] + v); else specials.push([stat, "special", v]); } };
+    if (r.kind === "Q" || r.kind === "A") {
+      for (const [stat, op, v] of r.deltas) {
+        if (op === "add") add(stat, f(f(v) * s));
+        else { const m = f(1 + f(f(f(v) - 1) * s)); if (!(m < 1.005)) { const e = mults.find((x) => x[0] === stat); if (e) e[2] = f(e[2] * m); else mults.push([stat, "mult", m]); } }
+      }
+      for (const [name, v] of r.specials) special(name, f(f(v) * s));
+      return adds.concat(mults, specials);
+    }
+    if (r.kind === "T") {
+      const B = base.T;
+      add("damage", f(f(f(r.damage) - f(B.d)) * s));
+      add("range", f(f(f(r.range) - f(B.r)) * s));
+      add("attack_speed", f(f(f(1 / Math.max(0.01, f(r.interval))) - f(1 / Math.max(0.01, f(B.i)))) * s));
+      add("toughness", f(f(f(r.health) - f(B.h)) * s));
+      add("armor", f(f(f(r.armor) - f(B.a)) * s));
+    } else {
+      const B = base.H;
+      add("harvest_amount", f(f(f(r.amount) - f(B.m)) * s));
+      add("harvest_speed", f(f(f(f(f(B.i) / Math.max(0.01, f(r.interval))) - 1) / f(1.2)) * s));
+      add("harvest_range", f(f(f(r.range) - f(B.r)) * s));
+      add("toughness", f(f(f(r.health) - f(B.h)) * s));
+      add("armor", f(f(f(r.armor) - f(B.a)) * s));
+    }
+    for (const [name, v] of r.specials) special(name, f(f(v) * s));
+    return adds.concat(mults, specials);
+  }
+
   function rulesFrom(descs) {
     const r = { tiles: [], immune: 0 };
     for (const d0 of descs || []) {
@@ -840,7 +879,7 @@
     PTS, STATS, STAT_KEYS, STAT_LABEL, BIT, CLASSES, DISPLAY_WAVES, BASE_RANGE, KIND_NAME,
     scrabble, levelScore, cleanWord, parseWords, parseLevels, record, tokens, column, classesOf, regaliaOf, finishBody, CLASS_KEY, REGALIA,
     critChance, critMult, attackSpeedOf, apsOf, reachOf, harvestCycle, slowPct,
-    rulesFrom, hasWordRules, hasStarterRules, wordRuleFail, starterAllowed, builtFail, levelOf, rackOf, search, sortIds,
+    metaGain, rulesFrom, hasWordRules, hasStarterRules, wordRuleFail, starterAllowed, builtFail, levelOf, rackOf, search, sortIds,
     QUESTS, QUEST_KEYS, QUEST_LABEL, QBIT, ADJ_BIT, questBitsOf, questSel, questProgress, questRank, questsOf, ensureClassBits,
     removeLetters, coverRack, patternOf, fitPattern, fitWord,
     IMMUNE: { CC, DOT },
