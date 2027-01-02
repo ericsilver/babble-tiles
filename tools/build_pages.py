@@ -383,7 +383,7 @@ def hints_section(sim):
 
 
 def mastery_section(sim):
-    targets = sim["masteryScoreTargets"]
+    targets = sim["masteryScoreTargets"][:len(meta["tiers"])]      # the game also holds one for Divine, which no word's own level has
     return f"""
 <p>Word mastery opens at rank 5. Every tower and harvester you can collect has three goals, each on a level fixed for that word. Doing all three with the word in your loadout masters it.</p>
 {table(["Goal", "What to do"], [

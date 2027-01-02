@@ -94,7 +94,7 @@ const modsOf = (text) => {
   eq("letter frequencies", JSON.stringify(S.FREQ), JSON.stringify(simData.letterFreq)); eq("letter values", JSON.stringify(S.VALUE), JSON.stringify(simData.letterValue));
   eq("hint costs", S.HINT.costs, simData.hintCosts); eq("hint kind order", S.HINT.kindOrder, simData.hintKindOrder); eq("hint resource tags", S.HINT.resourceTags, simData.hintResourceTags); eq("hint tags shown", S.HINT.maxTags, c["RackHint.MaxTags"]);
   eq("mastery bonus", S.MASTERY.bonus, Math.fround(c["WordMastery.BonusMult"])); eq("mastery save key", S.MASTERY.saveKey, c["WordMastery.ProgKey"]); eq("mastery goals", S.MASTERY.goals.length, c["WordMastery.GoalCount"]);
-  eq("mastery score targets", [0, 1, 2, 3, 4, 5, 6, 7].map(S.masteryScoreTarget), simData.masteryScoreTargets);
+  eq("mastery score targets", simData.masteryScoreTargets.map((_, tier) => S.masteryScoreTarget(tier)), simData.masteryScoreTargets);   // one for each difficulty the game has, Divine (Paradise) included
   eq("deterministic tier", meta.tiers[S.DETERMINISTIC_TIER].name, "Void");
   eq("+RACK prices", simData.rackUpgradeCosts.map((_, l) => S.scaledCost(25, l + 1)), simData.rackUpgradeCosts);
   eq("UPGRADE LETTERS prices", simData.crystalDraftCosts.map((_, l) => S.scaledCost(4, l + 1)), simData.crystalDraftCosts);

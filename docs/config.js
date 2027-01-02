@@ -11,4 +11,4 @@
                   GET <url>/get/<namespace>/<word> with { "value": n }, and 404 for a word never counted. With it set,
                   a browser that stars a word for the first time tells the service which word it was. Such a count can
                   be raised by anyone and cannot be lowered, and the About page then says that the service is used. */
-window.BR_CONFIG = { adsenseClient: "", adSlotRail: "", contact: "", amazonTag: "", dataVersion: "27613489", favCounter: null };
+window.BR_CONFIG = { adsenseClient: "", adSlotRail: "", contact: "", amazonTag: "", dataVersion: "27845987", favCounter: null };
