@@ -155,10 +155,15 @@
   // Search and render
   // ------------------------------------------------------------------------------------------
   let last = { ids: new Int32Array(0), blocked: 0 };
+  /** The Metaword Finder takes no filters: the letters placed decide its list. The one limit it keeps is the game's
+      metaword quest (AN 8+ LETTER META WORD), when that quest was pressed: rows of 8 or more letters. */
+  const META_QUEST = "w8p";
+  const metaQuestOn = () => S.mode === "meta" && S.questOnly === META_QUEST;
   /** Is anything narrowing the rack's words besides the level and the hand-set restrictions? */
   function filtersActive() { return filterCount() > 0; }
   /** How many filters are on, for the Reset filters button. The planner and the two finders keep their stat filters apart. */
   function filterCount() {
+    if (S.mode === "meta") return metaQuestOn() ? 1 : 0;
     const loadout = S.mode === "loadout";
     let n = (loadout ? !(S.kinds.T && S.kinds.H) : !tabbed() && !(S.kinds.T && S.kinds.H && S.kinds.M)) ? 1 : 0;
     n += Object.values(S.res).filter(Boolean).length + (S.starts ? 1 : 0) + (S.ends ? 1 : 0) + (S.contains ? 1 : 0);
@@ -169,7 +174,7 @@
     return n;
   }
   /** Does one column have a filter of its own on? */
-  const colFiltered = (k) => S.colStats[k].size > 0 || (k === "H" && Object.values(S.res).some(Boolean)) || (k === "M" && semFiltering());
+  const colFiltered = (k) => S.mode !== "meta" && (S.colStats[k].size > 0 || (k === "H" && Object.values(S.res).some(Boolean)) || (k === "M" && semFiltering()));
   /** A column stays in view while a filter of its own has emptied it, so that the filter can be undone there, and the Modifiers column
       while its bonus box is being used, so that the box does not leave with the column half way through a word. */
   const colKept = (k) => colFiltered(k) || (k === "M" && (!!S.sem.text || document.activeElement === $("sem-in")));
@@ -196,13 +201,17 @@
       if (S.questOnly) Object.assign(q, { quests: [S.questOnly], questAll: false, questKeep: true });
     }
     let res;
-    if (S.mode === "meta") res = metaSearch(q);
+    if (S.mode === "meta") {
+      Object.assign(q, { kinds: "THQA", res: "", starts: "", ends: "", contains: "", minLen: 0, maxLen: 0, adjacent: false, statsBy: { T: [], H: [], M: [] },
+        quests: metaQuestOn() ? [META_QUEST] : [], questAll: false, questKeep: true });
+      res = metaSearch(q);
+    }
     else if (loadout) {
       res = E.search(db, Object.assign(q, { levelsOnly: true, tiers: S.favOnly ? tiersUpTo(7) : S.tiers, applyStarterRules: true }));
       if (S.favOnly) res.ids = res.ids.filter((i) => S.favs.has(db.words[i]));
     }
     else res = E.search(db, Object.assign(q, { rack: S.rack, useAll: S.useAll, applyWordRules: S.hideBlocked, built: builtWords() }));
-    if (!loadout && semFiltering()) { const best = semNow(); if (best) res.ids = res.ids.filter((i) => db.kind[i] < 2 || best.has(i)); }
+    if (!loadout && S.mode !== "meta" && semFiltering()) { const best = semNow(); if (best) res.ids = res.ids.filter((i) => db.kind[i] < 2 || best.has(i)); }
     return res;
   }
 
@@ -265,7 +274,7 @@
     return `<div class="empty"><h2>Spell a word with your buildings</h2>
       <p>Three or more buildings in a row make a <b>metaword</b> when their first letters spell a word, read left to right or top to bottom. Every building in the row then gains half of that word's bonuses.</p>
       <p>Type the first letter of each building you have placed, in order, with <b>?</b> or <b>_</b> for each empty space between them. <b>B_TH</b> finds BATH and BOTH, and longer rows such as BATHS and SABBATH that need more buildings at either end. <b>???</b> is three empty spaces: every word a row there could spell.</p>
-      ${S.questOnly ? `<p>Only the words for the quest <b>${esc(questLabel(S.questOnly).toUpperCase())}</b> will be listed.</p>` : ""}
+      ${metaQuestOn() ? `<p>Only rows of 8 or more letters will be listed, for the quest <b>AN 8+ LETTER META WORD</b>. <button type="button" class="more" data-act="quest-all">List every length</button></p>` : ""}
       <div class="try"><span class="lab" style="align-self:center;font-size:11px;font-weight:700;color:#68718a">TRY</span>
       ${["???", "b_th", "t_w_r", "qu", "f__st"].map((x) => `<button type="button" class="chip" data-pat="${x}">${x.toUpperCase()}</button>`).join("")}</div></div>`;
   }
@@ -277,9 +286,12 @@
     if (plain > 0 && S.patCan && metaStarts && !filtersActive()) {
       text = `No word that fits ${shown} needs only letters your rack can start a building with. Without that limit ${n(plain)}.`;
       btns = `<button type="button" class="btn" data-act="pat-can-off">Show them all</button>`;
+    } else if (plain > 0 && S.patCan && metaStarts) {
+      text = `No word of 8 or more letters that fits ${shown} needs only letters your rack can start a building with. Without those two limits ${n(plain)}.`;
+      btns = `<button type="button" class="btn" data-act="quest-all">List every length</button><button type="button" class="btn ghost" data-act="pat-can-off">Any letters</button>`;
     } else if (plain > 0) {
-      text = `No word that fits ${shown} passes your filters. Without the filters ${n(plain)}.`;
-      btns = `<button type="button" class="btn" data-act="reset-filters">Reset filters</button>`;
+      text = `No word that fits ${shown} has 8 or more letters, which the quest AN 8+ LETTER META WORD asks for. Of any length ${n(plain)}.`;
+      btns = `<button type="button" class="btn" data-act="quest-all">List every length</button>`;
     } else if (open > 0) {
       text = `No word fits ${shown} with ${!S.patBefore || !S.patAfter ? "the row closed on that side" : "that little room beside it"}. With any amount of room on both sides ${n(open)}.`;
       btns = `<button type="button" class="btn" data-act="pat-open">Allow any room on both sides</button>`;
@@ -338,6 +350,7 @@
     if (!asMeta) for (const [name, v] of r.specials) out.push(`<span class="sp">${E.STAT_LABEL[name].toUpperCase()} ${fmt(v)}</span>`);
     if (!out.length) out.push("<span>plain stats</span>");
     if (r.cursed && !r.isLevel) out.push(`<span class="nocol" title="No level has this name, so this cursed word never joins your collection. It is made from the rack only.">cannot be collected</span>`);
+    if (asMeta) return out.join("");          // a metaword is not made from tiles: quests, upgraded letters and the level's rules do not touch it
     questsShown().forEach((k, at) => {
       if (isLetterQuest(k)) { const c = db.counts[r.i * 26 + k.charCodeAt(7) - 97]; if (c) out.push(`<span class="qb" title="Quest ${at + 1}">${c} × ${k.charAt(7).toUpperCase()}</span>`); }
       else if (isWordQuest(k)) { if (k.slice(5) === r.word) out.push(`<span class="qb" title="Quest ${at + 1}">the quest's word</span>`); }
@@ -434,14 +447,14 @@
       (metaStarts ? "; a red one starts no building your rack can spell now." : ".") + questOnlyHtml() + cursedNoteHtml();
     else status.innerHTML = `<b>${ids.length.toLocaleString("en-US")}</b> ${ids.length === 1 ? "word" : "words"} from <b>${esc(S.rack.toUpperCase())}</b>` +
       (last.blocked ? `. ${last.blocked.toLocaleString("en-US")} more are refused by the level's rules.` : ".") + questOnlyHtml() + cursedNoteHtml();
-    const best = semNow();
-    orderColumns(groups, best);
+    const best = metaMode ? null : semNow();
+    if (!metaMode) orderColumns(groups, best);
     paintSem(groups.M, best);
     const anyKind = S.kinds.T || S.kinds.H || S.kinds.M;      // with every kind switched off the search lists them all, as before
     const has = (k) => groups[k].length > 0 || colKept(k);
     // Side by side, a column shows while its kind is on and it has words, or a filter of its own to undo. Behind tabs, the column
     // of the chosen tab shows whenever any column would, empty or not, so that a tab never leads nowhere.
-    const live = tabbed() ? ([..."THM"].some(has) ? [S.tab] : []) : [..."THM"].filter((k) => (S.kinds[k] || !anyKind) && has(k));
+    const live = tabbed() ? ([..."THM"].some(has) ? [S.tab] : []) : [..."THM"].filter((k) => (metaMode || S.kinds[k] || !anyKind) && has(k));
     out.innerHTML = ids.length ? sponsorRow(ids) : metaMode ? metaNoneHtml() : noWordsHtml();
     cols.hidden = !live.length;
     paintTabs(groups, live.length > 0);
@@ -574,6 +587,7 @@
   }
   /** Shown while a filter asks for Curse or for cursed words: most of them can never join a collection. */
   function cursedNoteHtml() {
+    if (S.mode === "meta") return "";
     const loadout = S.mode === "loadout";
     const on = loadout ? S.stats.has("curse") : S.colStats.T.has("curse") || questsShown().includes("cursed");
     if (!on) return "";
@@ -583,6 +597,7 @@
       : `Curse comes only from cursed words. ${rest} of the game's ${c.all} have no level, so they cannot be collected or brought in a loadout: they are made from the rack only. The other ${c.levels} are collected by clearing the level of that name.`) + `</span>`;
   }
   function questOnlyHtml() {
+    if (S.mode === "meta") return metaQuestOn() ? ` Only rows of 8 or more letters, for the quest <b>AN 8+ LETTER META WORD</b>. <button type="button" class="more" data-act="quest-all">List every length</button>` : "";
     return S.questOnly ? ` Only the words for the quest <b>${esc(questLabel(S.questOnly).toUpperCase())}</b>. <button type="button" class="more" data-act="quest-all">List all words</button>` : "";
   }
 

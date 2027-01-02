@@ -14,7 +14,7 @@
 <meta property="og:type" content="website">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#0d1220">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body class="mode-rack">
 
@@ -119,7 +119,6 @@
       <div class="row"><span class="seg" id="q-def-len" role="group" aria-label="Letters in the Mystery Word"><button type="button" data-v="0" aria-pressed="true">4 or 5 letters</button><button type="button" data-v="4" aria-pressed="false">4</button><button type="button" data-v="5" aria-pressed="false">5</button></span></div>
       <div class="defout" id="q-def-out" aria-live="polite"></div>
       <p class="hint" id="q-def-help">The quest reads "Make the 5-letter word whose definition is ...". Type two or three of the definition's less common words, then press the word that matches to make it a quest.</p>
-      <p class="hint only-meta">In the game one quest looks at metawords: AN 8+ LETTER META WORD, which the 8+ letters quest lists here. The other quests count words made from tiles; in the Metaword Finder they work as filters on the rows listed.</p>
       <p class="hint">Quests appear from rank 4. A level gives one major quest and two minor ones at a time. Quests that do not depend on the word you make (holding resources, mining nodes and the like) have no filter.</p>
       <div class="row"><button class="btn ghost" type="button" id="q-clear">Clear quests</button></div>
     </section>
@@ -181,7 +180,7 @@
         <span class="chips" id="tiers" role="group" aria-label="Which buildings to list: one difficulty of the word's own level, all of them, or your favorites"></span>
         <label class="lab">My rank <select id="rank" aria-label="My rank"></select></label>
       </div>
-      <!-- The planner lists towers and harvesters together, so its stat filter is here. The Rack Finder and the Metaword Finder have one in each column. -->
+      <!-- The planner lists towers and harvesters together, so its stat filter is here. The Rack Finder has one in each column; the Metaword Finder has no filters. -->
       <div class="line" id="line-stats">
         <span class="lab">Has</span>
         <span class="chips" id="stats" role="group" aria-label="Stats"></span>
@@ -193,7 +192,7 @@
         <label class="lab">Contains <input type="text" id="f-contains" autocomplete="off" spellcheck="false"></label>
         <label class="lab">Length <input type="number" id="f-min" min="3" max="15" placeholder="3" aria-label="Minimum length"> to <input type="number" id="f-max" min="3" max="15" placeholder="15" aria-label="Maximum length"></label>
         <button type="button" class="chip" id="f-adj" aria-pressed="false" title="Two of the same letter side by side, as in TREE or BALL">Double letter in a row</button>
-        <label class="lab">Sort <select id="sort" aria-label="Sort by"></select></label>
+        <label class="lab sortl">Sort <select id="sort" aria-label="Sort by"></select></label>
       </div>
     </div>
     <section class="plan" id="plan" hidden aria-label="Use every tile"></section>
@@ -338,6 +337,6 @@
 <script src="engine.js?v=10"></script>
 <script src="semantic.js?v=1"></script>
 <script src="sponsors.js?v=2"></script>
-<script src="app.js?v=26"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

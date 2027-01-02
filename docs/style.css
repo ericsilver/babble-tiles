@@ -608,6 +608,16 @@ body.mode-rack .hud.only-rack, body.mode-meta .hud.only-rack, body.mode-loadout 
 }
 .lv-toggle { display: none; margin-top: 8px; }
 .tools-toggle { display: none; }
+/* The Metaword Finder has no filters: the letters placed decide its list. The level's panel, the Show chips, the
+   quests, the text and length filters and each column's chips are left out there; the order stays. */
+body.mode-meta .level, body.mode-meta .tools .line.first, body.mode-meta #line-stats, body.mode-meta .colf,
+body.mode-meta .tools .line.extra > :not(.sortl) { display: none !important; }
+body.mode-meta .tools .line.extra { display: flex !important; }
+body.mode-meta .stage { grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: minmax(0, 1fr); }
+body.mode-meta .results { grid-column: 1; grid-row: 1; }
+body.mode-meta .detail { grid-column: 2; grid-row: 1; }
+@media (max-width: 1180px) { body.mode-meta .stage { grid-template-columns: minmax(0, 1fr) 290px; } }
+body.mode-meta .hud .opts { visibility: hidden; }      /* "use every tile" and "hide what the level refuses" are about words made from tiles */
 
 /* ---------- where three columns do not fit side by side, tabs pick the column ---------- */
 /* The script keeps body.tabbed: the list is narrower than three columns, in the Rack Finder or the Metaword Finder. The tabs take

@@ -399,14 +399,31 @@ const BASE = process.env.BR_URL || "http://127.0.0.1:8765/index.html?nolink";   
     await sleep(300);
     const ql2 = await ev(`"[" + BR.S.questOnly + "] " + document.querySelector("#lv-info [data-open=quests] .glist .qpick").getAttribute("aria-pressed") + " " + /Only the words/.test(document.getElementById("status").textContent)`);
     say(ql2 === "[] false false", "Reset filters lets go of it, and the level's list shows it as not pressed: " + ql2);
-    // ---- the Metaword Finder: quests filter its words
-    await go("m=p&p=b_th");
-    const mq0 = await ev(`document.getElementById("status").textContent.slice(0, 13) + " | quests line " + (document.getElementById("line-quests").offsetParent !== null)`);
-    await ev(`document.getElementById("st-quests").click(); document.querySelector('#q-add [data-quest="w7p"]').click()`);
+    // ---- the Metaword Finder has no filters: nothing that is on in the Rack Finder reaches it
+    await go("r=erwygrebgepuoo&k=TH&s=z&q=w7p");
+    await ev(`document.querySelector('[data-stat="damage"][data-col="T"]').click()`);
+    await sleep(350);
+    const nf0 = await ev(`document.getElementById("reset").textContent + " | " + document.getElementById("status").textContent.split(" ")[0]`);
+    await ev(`document.getElementById("tab-meta").click()`);
     await sleep(300);
-    const mq1 = await ev(`(() => { const ws = [...document.querySelectorAll("#cols .card .w")].map((x) => x.textContent), want = [...BR.E.search(BR.db, { pattern: "b_th" }).ids].filter((i) => BR.db.len[i] >= 7).length; return document.getElementById("status").textContent.split(" ")[0] + " of " + want + " | " + ws.every((w) => w.length >= 7) + " | " + document.querySelector("#qchips .qc-l").textContent + " | " + document.getElementById("reset").textContent; })()`);
-    say(mq0 === "117 words fit | quests line true" && /^(\d+) of \1 \| true \| 7\+ letters \| Reset filters \(1\)$/.test(mq1), "in the Metaword Finder a quest filters the rows listed: B_TH with the 7+ letters quest: " + mq1);
-    await ev(`document.getElementById("q-clear").click(); document.getElementById("st-rules").click()`);
+    await ev(`(() => { const el = document.getElementById("pat"); el.value = "b_th"; el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await sleep(450);
+    const nf1 = await ev(`["#kinds", "#line-quests", "#f-starts", "#f-min", "#f-adj", "#reset", "#col-T .colf", "#level", "#o-all"].filter((q) => { const el = document.querySelector(q); return el.offsetParent !== null && getComputedStyle(el.closest(".opts") || el).visibility !== "hidden"; }).join(",") + " | sort " + (document.getElementById("sort").offsetParent !== null)`);
+    const nf2 = await ev(`(() => { const want = BR.E.search(BR.db, { pattern: "b_th" }).ids.length, cols = ["T", "H", "M"].filter((k) => !document.getElementById("col-" + k).hidden).join(""); return document.getElementById("status").textContent.split(" ")[0] + " of " + want + " | columns " + cols + " | quest marks " + document.querySelectorAll("#cols .card .qb").length + " | every card lists a gain " + [...document.querySelectorAll("#cols .card .st")].every((x) => x.querySelector(".mg") || /no gain/.test(x.textContent)); })()`);
+    await ev(`document.getElementById("tab-rack").click()`);
+    await sleep(350);
+    const nf3 = await ev(`document.getElementById("reset").textContent + " | " + document.getElementById("status").textContent.split(" ")[0]`);
+    say(/^Reset filters \(\d\) \| \d+$/.test(nf0) && nf1 === " | sort true" && /^(\d+) of \1 \| columns THM \| quest marks 0 \| every card lists a gain true$/.test(nf2) && nf3 === nf0,
+      "the Metaword Finder shows no filters and lists every word that fits, whatever is on in the Rack Finder, which keeps its own: " + nf0 + " -> [" + nf1 + "] " + nf2 + " -> " + nf3);
+    await ev(`document.getElementById("reset").click()`);
+    await sleep(300);
+    // the one limit it keeps: the game's metaword quest asks for a row of 8 or more letters
+    await go("m=p&p=b_th&qo=w8p");
+    const nf4 = await ev(`(() => { const ws = [...document.querySelectorAll("#cols .card .w")].map((x) => x.textContent); return (ws.length > 0 && ws.every((w) => w.length >= 8)) + " | " + /Only rows of 8 or more letters, for the quest AN 8\\+ LETTER META WORD/.test(document.getElementById("status").textContent); })()`);
+    await ev(`document.querySelector('#status [data-act="quest-all"]').click()`);
+    await sleep(350);
+    const nf5 = await ev(`document.getElementById("status").textContent.split(" ")[0] + " | " + /Only rows/.test(document.getElementById("status").textContent)`);
+    say(nf4 === "true | true" && nf5 === "117 | false", "the metaword quest lists rows of 8 or more letters and says so, and one press lists every length again: " + nf4 + " -> " + nf5);
     // ---- semantic bonus: the modifiers that fit a building named in the Modifiers column
     await go("r=savoryxqtew");
     await ev(`(() => { const el = document.getElementById("sem-in"); el.focus(); el.value = "soup"; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })()`);
