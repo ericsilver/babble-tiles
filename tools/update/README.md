@@ -31,6 +31,6 @@ The task is named "Babbletiles game update check" and runs as the signed-in user
 
 ## Limits
 
-- The Claude step has not been exercised yet: no build newer than 27613489 existed when this was written.
+- The Claude step has not been exercised yet. The first newer build, 27845987 on 2027-01-01, was rebuilt and checked with `-NoPush -NoAgent` and published by hand; its one failing check was a test that counted eight difficulties where the game now has nine.
 - A patch that changes the game's rules without changing what the checks cover would be published as a plain data refresh. The developer's posts saved in `private\update\news\` are the place to see what a patch changed.
 - Settings for one machine (the path of the `claude` program, a Claude settings folder) go in `private\local.ps1`, which git ignores.
